@@ -19,6 +19,12 @@
 #include "ppu.h"
 
 extern struct SLineMatrixData LineMatrixData[240];
+extern uint8 LineRegBGMODE[240];
+extern uint8 LineRegTM[240];
+extern uint8 LineRegTS[240];
+extern uint8 LineRegSETINI[240];
+extern uint8 LineRegCGWSEL[240];
+extern uint8 LineRegCGADSUB[240];
 
 #define SOUND_FREQUENCY 32040
 #define SOUND_SAMPLES_SIZE 2048
@@ -1183,10 +1189,12 @@ int emulator_fill_debug_text(char *buf, int buf_size)
 		 "Frame #%u  Blit %dx%d  Rendered %dx%d\n"
 		 "PPU BGMode=%u Bright=%u ScreenH=%u Mosaic=%u\n"
 		 "VMA.Addr=$%04X INIDISP=$%02X OBSEL=$%02X\n"
-		 "BGMODE(IO)=$%02X MOSAIC=$%02X\n"
+		 "BGMODE(IO)=$%02X MOSAIC=$%02X SETINI=$%02X\n"
 		 "BG1SC=$%02X BG2SC=$%02X BG3SC=$%02X BG4SC=$%02X\n"
 		 "BG12NBA=$%02X BG34NBA=$%02X\n"
 		 "OAMADD L/H=$%02X/$%02X TM=$%02X TS=$%02X CGADD=$%02X\n"
+		 "W12=$%02X W34=$%02X WOBJ=$%02X TMW=$%02X TSW=$%02X\n"
+		 "CGWSEL=$%02X CGADSUB=$%02X COLDATA=$%02X\n"
 		 "CGRAM[0..3]=%04X %04X %04X %04X",
 		 (unsigned)IPPU.FrameCount,
 		 g_fb_w, g_fb_h,
@@ -1194,10 +1202,12 @@ int emulator_fill_debug_text(char *buf, int buf_size)
 		 (unsigned)PPU.BGMode, (unsigned)PPU.Brightness, (unsigned)PPU.ScreenHeight, (unsigned)PPU.Mosaic,
 		 (unsigned)PPU.VMA.Address,
 		 io[0x2100], io[0x2101],
-		 io[0x2105], io[0x2106],
+		 io[0x2105], io[0x2106], io[0x2133],
 		 io[0x2107], io[0x2108], io[0x2109], io[0x210a],
 		 io[0x210b], io[0x210c],
 		 io[0x2102], io[0x2103], io[0x212c], io[0x212d], 		 io[0x2121],
+		 io[0x2123], io[0x2124], io[0x2125], io[0x212e], io[0x212f],
+		 io[0x2130], io[0x2131], io[0x2132],
 		 (unsigned)PPU.CGDATA[0], (unsigned)PPU.CGDATA[1], (unsigned)PPU.CGDATA[2], (unsigned)PPU.CGDATA[3]);
 
 	if (PPU.BGMode == 7) {
@@ -1210,15 +1220,46 @@ int emulator_fill_debug_text(char *buf, int buf_size)
 			line = 239;
 		}
 		const struct SLineMatrixData *L = &LineMatrixData[line];
-		if (buf_size > (int)(n + 220)) {
+		if (buf_size > (int)(n + 320)) {
+			const unsigned extbg = (unsigned)((io[0x2133] >> 6) & 1u);
+			const unsigned m7bg2_main = (unsigned)((io[0x212c] >> 1) & 1u);
+			const unsigned m7bg2_sub = (unsigned)((io[0x212d] >> 1) & 1u);
 			snprintf(buf + n, (size_t)buf_size - n,
-				      "\nM7 $211A=%02X $2130=%02X HF=%d VF=%d R=%u\n"
+				      "\nM7 $211A=%02X SETINI.EXTBG=%u BG2(main/sub)=%u/%u $2130=%02X\n"
+				      "HF=%d VF=%d R=%u\n"
 				      "L%d A=%d B=%d C=%d D=%d CX=%d CY=%d HO=%d VO=%d",
-				      io[0x211a], io[0x2130],
+				      io[0x211a], extbg, m7bg2_main, m7bg2_sub, io[0x2130],
 				      (int)PPU.Mode7HFlip, (int)PPU.Mode7VFlip, (unsigned)PPU.Mode7Repeat,
 				      line,
 				      (int)L->MatrixA, (int)L->MatrixB, (int)L->MatrixC, (int)L->MatrixD,
 				      (int)L->CentreX, (int)L->CentreY, (int)L->M7HOFS, (int)L->M7VOFS);
+		}
+
+		const size_t n2 = strlen(buf);
+		if (buf_size > (int)(n2 + 260)) {
+			const int y0 = 0;
+			const int y1 = 56;
+			const int y2 = 112;
+			const int y3 = 168;
+			const int y4 = 223;
+			int c_bg = -1, c_tm = -1, c_ts = -1, c_si = -1;
+			for (int i = 1; i <= 223; i++) {
+				if (c_bg < 0 && LineRegBGMODE[i] != LineRegBGMODE[0]) c_bg = i;
+				if (c_tm < 0 && LineRegTM[i] != LineRegTM[0]) c_tm = i;
+				if (c_ts < 0 && LineRegTS[i] != LineRegTS[0]) c_ts = i;
+				if (c_si < 0 && LineRegSETINI[i] != LineRegSETINI[0]) c_si = i;
+			}
+			snprintf(buf + n2, (size_t)buf_size - n2,
+			         "\nLineRegs BG@0/56/112/168/223=%02X/%02X/%02X/%02X/%02X"
+			         "\nTM   @0/56/112/168/223=%02X/%02X/%02X/%02X/%02X"
+			         "\nTS   @0/56/112/168/223=%02X/%02X/%02X/%02X/%02X"
+			         "\nSETI @0/56/112/168/223=%02X/%02X/%02X/%02X/%02X"
+			         "\nHDMA变更首行 BG=%d TM=%d TS=%d SETI=%d",
+			         LineRegBGMODE[y0], LineRegBGMODE[y1], LineRegBGMODE[y2], LineRegBGMODE[y3], LineRegBGMODE[y4],
+			         LineRegTM[y0], LineRegTM[y1], LineRegTM[y2], LineRegTM[y3], LineRegTM[y4],
+			         LineRegTS[y0], LineRegTS[y1], LineRegTS[y2], LineRegTS[y3], LineRegTS[y4],
+			         LineRegSETINI[y0], LineRegSETINI[y1], LineRegSETINI[y2], LineRegSETINI[y3], LineRegSETINI[y4],
+			         c_bg, c_tm, c_ts, c_si);
 		}
 	}
 	return 0;

@@ -2,7 +2,7 @@
 
 ## 状态概要
 
-**最后更新**: 2026-03-23（**SNES Mode7/OBJ 调试收敛**：Mode7 读档直达场景已稳定（`load_state` 后同步 `LineMatrixData`，Mode7 取图与 `tileimpl.h` 对齐）；新增 **OBJ 整屏层** 调试导出（透明背景），并修复与主画面对齐及精灵内部拼块错位（按 `OBJSizeSelect`、`Name`、`H/VFlip`、每行 `BaseTile/TileX/TileLine` 规则绘制）。调试布局调整为 **第一排 BG1~BG4**、**第二排 OBJ 整屏 + OAM 图块**，便于并排观察雪花等粒子层。）  
+**最后更新**: 2026-03-23（**SNES Mode7/OBJ 调试收敛**：Mode7 读档直达场景已稳定（`load_state` 后同步 `LineMatrixData`，Mode7 取图与 `tileimpl.h` 对齐）；新增 **OBJ 整屏层** 调试导出（透明背景），并修复与主画面对齐及精灵内部拼块错位（按 `OBJSizeSelect`、`Name`、`H/VFlip`、每行 `BaseTile/TileX/TileLine` 规则绘制）。调试布局调整为 **第一排 BG1~BG4**、**第二排 OBJ 整屏 + OAM 图块**。新增逐线寄存器采样（`BGMODE/TM/TS/SETINI/CGWSEL/CGADSUB`），可直接判定 FF6 雪地场景为同帧按扫描线切 `BGMODE` 的分段渲染（示例：首变更行 `BG=84`）。）  
 **当前阶段**: P1 — 音频/画面/输入已稳，存档与侧栏体验已落地，可继续做多游戏与性能验证  
 **用户确认**: ✅ **声音**；✅ **画面**；✅ **键盘**；✅ **8 槽存档 + 导出/导入**（侧栏交互与密度已按反馈多轮调整）。
 
@@ -59,6 +59,7 @@
 - **静音与整数缩放（2026-03-23）**：新增 `emulator_set_audio_muted` 并接入 `snes-ui.js` 勾选项（本地持久化键 `snes9x_audio_muted`）。`emulator.js` 与 `snes-emulator.js` 改为按可用区域计算整数倍并动态设置 canvas `width/height`，`#screen` 去除固定 CSS 拉伸参数，避免非整数缩放造成糊边。
 - **OBJ 整屏层调试（2026-03-23）**：`host.cpp` 新增 `emulator_get_snes_obj_layer_width/height` 与 `emulator_render_snes_obj_layer_rgba`（透明背景）；`snes-emulator.js` 新增 `snesObjLayerSupported` / `getSnesObjLayerSize` / `copySnesObjLayerRgba`；`snes-debug.js` 每帧绘制 OBJ 整屏层画布。对齐修复分两步：先统一到 `blit` 坐标系（`g_fb_w/g_fb_h` + 渲染区偏移），后按 `gfx.cpp::DrawOBJS` 规则重建精灵拼块（尺寸表、翻转、TileX 递进、逐线 `BaseTile`），解决“整体位置对但每块错位”的问题。
 - **调试布局（2026-03-23）**：`snes.html` / `style.css` 将 SNES 图层条调整为固定两排：第一排 BG1~BG4，第二排 OBJ 整屏层 + OAM 图块；CGRAM 保持单独区域。Mode7 专区仍仅在 `BGMode==7` 时显示。
+- **逐线寄存器轨迹（2026-03-23）**：在 `snes9x/gfx.cpp::RenderLine` 采样 `LineRegBGMODE/TM/TS/SETINI/CGWSEL/CGADSUB`，并在 `host.cpp` 调试文本输出分段采样与“HDMA 变更首行”。用于确认并解释 FF6 雪地远景：非 OBJ、非纯颜色，而是同帧内逐线切 `BGMODE`（如 `BG=84`）。
 
 ### 4. 前端
 
