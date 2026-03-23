@@ -2,7 +2,7 @@
 
 ## 状态概要
 
-**最后更新**: 2026-03-23（图形调试侧栏 + 主窗口下 VDP 分层条 + `EMSCRIPTEN_GFX_LAYERS`；分层预览**已知未完全解决**，见下表）    
+**最后更新**: 2026-03-23（图形调试：侧栏 VDP 文本 + **主画面下**调色板/图案图集；主窗口下 VDP 分层条；`EMSCRIPTEN_GFX_LAYERS` + CRAM/图集 Wasm 导出；分层预览**已知未完全解决**，见下表）  
 **当前阶段**: P1 — 音频/画面/输入已稳，存档与侧栏体验已落地，可继续做多游戏与性能验证  
 **用户确认**: ✅ **声音**；✅ **画面**；✅ **键盘**；✅ **8 槽存档 + 导出/导入**（侧栏交互与密度已按反馈多轮调整）。
 
@@ -73,11 +73,17 @@
 - **导出文件名**：含 ROM 哈希前 8 字符，如 `gpgx-<hash8>-s1-*.state`。
 - **已不做**：槽位「清空」与按 basename 的读档确认（已由哈希分桶替代）。
 
-#### 4.3 图形调试（侧栏）
+#### 4.3 图形调试（VDP 文本 + 调色板 / 图案图集）
 
-- **Wasm**（`main.c`）：导出 `emulator_get_system_hw`、`emulator_get_vdp_reg`（0..0x1F）、`emulator_get_vdp_status`、扫描计数、隔行/PAL、`ntab`/`ntbb`/`ntwb`/`satb`/`hscb`、`max_sprite_pixels` 等。
-- **Makefile.emscripten**：上述符号已加入 `EXPORTED_FUNCTIONS`。
-- **前端**：`web/js/gfxDebug.js` + `emulator.getGraphicsDebugInfo()`；勾选「显示 VDP / 视口」后每帧刷新；选项持久化 `localStorage`（`gpgx_gfx_debug`）。
+- **Wasm**（`main.c`）：除寄存器与视口相关导出外，另有 **`emulator_copy_cram`**、**`emulator_get_pattern_table_base`**、**`emulator_get_pattern_atlas_tile_count`**、**`emulator_render_pattern_atlas_rgba`**（MD Mode5，图案数据来自 VRAM **`(reg[4]&7)<<13`** 起最多 512 个 8×8 图块；调色板行 0–3 可选；像素 `0` 为棋盘格）。
+- **Makefile.emscripten**：上述符号在 `EXPORTED_FUNCTIONS` 中。
+- **前端**：`web/js/gfxDebug.js` + `emulator.getGraphicsDebugInfo()` / `copyCramToBuffer` / `copyPatternAtlasRgba` 等；勾选后 **侧栏仅 VDP 文本**，**调色板与图集在主游戏画面下方**全宽展示（`?v=` 已随迭代递增，编写时约 **v=28**）；`localStorage`：`gpgx_gfx_debug`。
+
+#### 4.4 主窗口下 VDP 分层预览（`EMSCRIPTEN_GFX_LAYERS`）
+
+- **核心**：`genesis-plus-gx/sdl/emscripten/gfx_layers.c` + `vdp_render.c` 钩子；**Mode5 判定与 vdp 一致为 `reg[1]&0x04`**（勿用 `reg[12]&0x04`，否则 B/A+窗 曾被整屏清黑）。
+- **前端**：`web/js/gfxLayerStrip.js` — Plane B、A+窗、背景合并、精灵差分；单层 `0x40` 在背景三格为棋盘格、精灵格为全透明；点击格子放大；`web/index.html` + `style.css` 布局。
+- **状态**：分层与精灵差分仍为调试近似，见下表「已知问题」。
 
 ---
 
@@ -126,4 +132,4 @@ make -f Makefile.emscripten
 ## 备注
 
 - 桌面 SDL2 可正常运行同款 ROM，说明核心模拟器本体可靠；Web 侧问题曾集中在 **ROM 预处理缺失**、**未调用 `audio_init`**、**SDL 环形缓冲回调错误** 与 **错误覆盖 viewport**。当前音频路径已按用户反馈验证通过。
-- 若改动了 `web/js` / `css` / `wasm`，请同步提高 `index.html` 里脚本与样式的 **`?v=`**，避免缓存仍用旧逻辑（尤其 **`emulator.saveState` 返回值判断** 与槽位 UI）。
+- 若改动了 `web/js` / `css` / `wasm`，请同步提高 `index.html` 里脚本与样式的 **`?v=`**，避免缓存仍用旧逻辑（尤其 **`emulator.saveState` 返回值判断**、槽位 UI、**`genesis.js`/`genesis.wasm`** 与图形调试导出）。

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sega Mega Drive Emulator</title>
-    <link rel="stylesheet" href="css/style.css?v=25">
+    <link rel="stylesheet" href="css/style.css?v=28">
 </head>
 <body>
     <div class="app-container">
@@ -29,6 +29,23 @@
                     <div class="gfx-layer-cell"><span class="gfx-layer-label">精灵</span><canvas class="gfx-layer-canvas" data-layer="3" width="1" height="1"></canvas></div>
                 </div>
                 <p id="gfxLayerNote" class="gfx-layer-note" hidden>MD Mode5：B 与 A+窗 在 SMS/其他模式下可能为黑；单层里 VDP 透明像素（0x40）显示为棋盘格。精灵层为与合并背景的差分，无精灵处为全透明。点击某一格放大预览，再点该格或按 Esc 还原。</p>
+                <div id="gfxDebugAssetsBelow" class="gfx-debug-assets-below" hidden>
+                    <div class="gfx-debug-assets-toolbar">
+                        <label class="gfx-pal-line-label">图集使用调色板行
+                            <select id="gfxPalLineSelect" title="8×8 图块像素取 CRAM 的哪一行（每行 16 色）">
+                                <option value="0">0</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p class="gfx-debug-assets-caption">CRAM（64 色，4×16）</p>
+                    <canvas id="gfxPaletteCanvas" class="gfx-palette-canvas" width="320" height="80" aria-label="VDP 调色板"></canvas>
+                    <p class="gfx-debug-assets-caption">图案表（reg#4 基址，最多 512 块，MD Mode5）</p>
+                    <canvas id="gfxPatternAtlasCanvas" class="gfx-pattern-atlas-canvas gfx-pattern-atlas-canvas--main" width="256" height="128" aria-label="图案图集"></canvas>
+                    <p id="gfxDebugAssetsNote" class="gfx-debug-assets-note"></p>
+                </div>
             </div>
 
             <div class="controls-panel">
@@ -82,8 +99,11 @@
 
                 <div class="section section-gfx-debug">
                     <h3>图形调试</h3>
-                    <label class="gfx-debug-toggle"><input type="checkbox" id="gfxDebugToggle"> 显示 VDP / 视口</label>
-                    <pre id="gfxDebugPanel" class="gfx-debug-panel" style="display: none;"></pre>
+                    <label class="gfx-debug-toggle"><input type="checkbox" id="gfxDebugToggle"> 显示 VDP / 视口（调色板与图集在主画面下）</label>
+                    <div id="gfxDebugWrap" class="gfx-debug-wrap" hidden>
+                        <p class="gfx-debug-sidebar-hint">调色板与图案图集在主画面下方显示。</p>
+                        <pre id="gfxDebugPanel" class="gfx-debug-panel"></pre>
+                    </div>
                 </div>
 
                 <div class="section">
@@ -169,9 +189,9 @@
         log('Page loaded');
     </script>
 
-    <script src="js/genesis.js?v=26"></script>
-    <script src="js/emulator.js?v=23"></script>
-    <script src="js/gfxDebug.js?v=23"></script>
+    <script src="js/genesis.js?v=27"></script>
+    <script src="js/emulator.js?v=27"></script>
+    <script src="js/gfxDebug.js?v=28"></script>
     <script src="js/gfxLayerStrip.js?v=25"></script>
     <script src="js/saveSlots.js?v=23"></script>
     <script src="js/controller.js"></script>

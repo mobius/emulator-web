@@ -392,6 +392,163 @@ int emulator_get_vdp_max_sprite_pixels(void) {
     return (int)max_sprite_pixels;
 }
 
+/* CRAM 9-bit word -> RGB888（与 vdp 打包一致） */
+static void emscripten_cram9_to_rgb888(uint16 w, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    unsigned v = (unsigned)w & 0x1FFu;
+    unsigned rv = v & 7u;
+    unsigned gv = (v >> 3) & 7u;
+    unsigned bv = (v >> 6) & 7u;
+    *r = (uint8_t)(rv * 255u / 7u);
+    *g = (uint8_t)(gv * 255u / 7u);
+    *b = (uint8_t)(bv * 255u / 7u);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_copy_cram(uint8_t *dst, int dst_size)
+{
+    if (!emulator_initialized || !rom_loaded || !dst || dst_size < 0x80) {
+        return -1;
+    }
+    memcpy(dst, cram, 0x80);
+    return 0;
+}
+
+/* Mode5 图案表基址（reg#4 高三位 × 8K），非 MD5 返回 -1 */
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_pattern_table_base(void)
+{
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    if (!(reg[1] & 0x04)) {
+        return -1;
+    }
+    return (int)((reg[4] & 7) << 13);
+}
+
+/* 可展示的 8×8 图块数量（从图案基址到 VRAM 末尾，封顶 512），非 MD5 或非 MD 为 0 */
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_pattern_atlas_tile_count(void)
+{
+    int pat_base;
+    int space;
+    int max_tiles;
+    const int cap = 512;
+
+    if (!emulator_initialized || !rom_loaded) {
+        return 0;
+    }
+    if (!(reg[1] & 0x04)) {
+        return 0;
+    }
+    if (((system_hw & SYSTEM_PBC) != SYSTEM_MD)) {
+        return 0;
+    }
+    pat_base = (reg[4] & 7) << 13;
+    space = 0x10000 - pat_base;
+    if (space < 32) {
+        return 0;
+    }
+    max_tiles = space / 32;
+    return (max_tiles > cap) ? cap : max_tiles;
+}
+
+/*
+ * 将图案表按 8×8 Mode5 图块解码为 RGBA（LSB_FIRST 与 vdp_render 一致）。
+ * pal_line: 0..3，图块像素 nibble 取 CRAM 行 (pal_line<<4)|nibble。
+ * cols: 每行图块数；stride_bytes >= cols*8*4；高度为 ceil(tiles/cols)*8 行。
+ */
+EMSCRIPTEN_KEEPALIVE
+void emulator_render_pattern_atlas_rgba(uint8_t *dst, int stride_bytes, int cols, int pal_line)
+{
+    int tiles;
+    int pat_base;
+    int rows_slots;
+    int ti;
+    int tx;
+    int ty;
+    int y;
+    int x;
+    uint32 bp;
+    uint8_t c;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint16 cw;
+    int idx_cram;
+    int px;
+    int py;
+    uint8_t *d;
+    int a;
+    int cell;
+
+    if (!dst || cols < 1 || stride_bytes < cols * 8 * 4) {
+        return;
+    }
+    if (!emulator_initialized || !rom_loaded) {
+        return;
+    }
+    if (!(reg[1] & 0x04) || ((system_hw & SYSTEM_PBC) != SYSTEM_MD)) {
+        return;
+    }
+
+    tiles = emulator_get_pattern_atlas_tile_count();
+    if (tiles < 1) {
+        return;
+    }
+
+    pat_base = (reg[4] & 7) << 13;
+    rows_slots = (tiles + cols - 1) / cols;
+    pal_line &= 3;
+
+    /* 整幅先铺浅灰棋盘，空槽与未用行一致 */
+    for (py = 0; py < rows_slots * 8; py++) {
+        d = dst + py * stride_bytes;
+        for (px = 0; px < cols * 8; px++) {
+            cell = ((px >> 3) ^ (py >> 3)) & 1;
+            d[0] = d[1] = d[2] = (uint8_t)(cell ? 0xC0 : 0xA8);
+            d[3] = 255;
+            d += 4;
+        }
+    }
+
+    for (ti = 0; ti < tiles; ti++) {
+        ty = ti / cols;
+        tx = ti % cols;
+        for (y = 0; y < 8; y++) {
+            a = pat_base + (ti << 5) + (y << 2);
+            if (a < 0 || a + 3 >= 0x10000) {
+                continue;
+            }
+            bp = (uint32_t)vram[a]
+                | ((uint32_t)vram[a + 1] << 8)
+                | ((uint32_t)vram[a + 2] << 16)
+                | ((uint32_t)vram[a + 3] << 24);
+            for (x = 0; x < 8; x++) {
+                c = (uint8_t)(bp & 0x0Fu);
+                bp >>= 4;
+                px = tx * 8 + (x ^ 3);
+                py = ty * 8 + y;
+                d = dst + py * stride_bytes + px * 4;
+                if (c == 0) {
+                    cell = ((px >> 3) ^ (py >> 3)) & 1;
+                    d[0] = d[1] = d[2] = (uint8_t)(cell ? 0xDC : 0xB4);
+                    d[3] = 255;
+                } else {
+                    idx_cram = (pal_line << 4) | (c & 0x0F);
+                    cw = *(uint16 *)&cram[idx_cram * 2];
+                    emscripten_cram9_to_rgb888(cw, &r, &g, &b);
+                    d[0] = r;
+                    d[1] = g;
+                    d[2] = b;
+                    d[3] = 255;
+                }
+            }
+        }
+    }
+}
+
 #ifdef EMSCRIPTEN_GFX_LAYERS
 #include "gfx_layers.h"
 

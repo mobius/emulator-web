@@ -212,6 +212,89 @@ body {
     cursor: pointer;
 }
 
+.gfx-debug-wrap {
+    margin-top: 8px;
+}
+
+.gfx-debug-sidebar-hint {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    margin: 0 0 8px 0;
+    line-height: 1.35;
+}
+
+/* 主画面下方：调色板 + 图集（与 #screen 同列，可用全宽放大） */
+.gfx-debug-assets-below {
+    width: 100%;
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.gfx-debug-assets-below .gfx-palette-canvas {
+    max-width: min(100%, 400px);
+}
+
+.gfx-pattern-atlas-canvas--main {
+    width: 100%;
+    max-width: min(1024px, 100%);
+    height: auto;
+    box-sizing: border-box;
+}
+
+.gfx-debug-assets {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.gfx-debug-assets-toolbar {
+    margin-bottom: 8px;
+}
+
+.gfx-pal-line-label {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.gfx-pal-line-label select {
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: 0.85rem;
+}
+
+.gfx-debug-assets-caption {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    margin: 0 0 4px 0;
+}
+
+.gfx-palette-canvas,
+.gfx-pattern-atlas-canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #1a1a24;
+    margin-bottom: 10px;
+}
+
+.gfx-debug-assets-note {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    line-height: 1.35;
+    margin: 0;
+}
+
 .gfx-layer-strip-toggle {
     display: flex;
     align-items: center;

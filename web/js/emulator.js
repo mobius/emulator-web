@@ -61,6 +61,14 @@ class Emulator {
         this._copyGfxLayerRgba = null;
         this._layerBufPtr = 0;
         this._layerBufCap = 0;
+
+        this._gfxAssetsSupported = false;
+        this._copyCram = null;
+        this._getPatternTableBase = null;
+        this._getPatternAtlasTileCount = null;
+        this._renderPatternAtlasRgba = null;
+        this._atlasScratchPtr = 0;
+        this._atlasScratchCap = 0;
     }
 
     async init() {
@@ -122,6 +130,20 @@ class Emulator {
             if (typeof this.module._emulator_copy_gfx_layer_rgba === 'function') {
                 this._copyGfxLayerRgba = this.module.cwrap('emulator_copy_gfx_layer_rgba', null, ['number', 'number', 'number']);
                 log('[Emulator] Layer RGBA export OK');
+            }
+
+            if (typeof this.module._emulator_copy_cram === 'function') {
+                this._gfxAssetsSupported = true;
+                this._copyCram = this.module.cwrap('emulator_copy_cram', 'number', ['number', 'number']);
+                this._getPatternTableBase = this.module.cwrap('emulator_get_pattern_table_base', 'number', []);
+                this._getPatternAtlasTileCount = this.module.cwrap('emulator_get_pattern_atlas_tile_count', 'number', []);
+                this._renderPatternAtlasRgba = this.module.cwrap('emulator_render_pattern_atlas_rgba', null, [
+                    'number',
+                    'number',
+                    'number',
+                    'number'
+                ]);
+                log('[Emulator] CRAM / pattern atlas exports OK');
             }
 
             // Call emulator_init()
@@ -416,8 +438,79 @@ class Emulator {
             satb: u16n(this._getVdpSatb()),
             hscb: u16n(this._getVdpHscb()),
             maxSpritePixels: u16n(this._getVdpMaxSpritePixels()),
-            regs: reg
+            regs: reg,
+            patternTableBase: this._getPatternTableBase ? this._getPatternTableBase() : -1,
+            patternAtlasTiles: this._getPatternAtlasTileCount ? this._getPatternAtlasTileCount() : 0
         };
+    }
+
+    /** 复制 CRAM 64 色（128 字节）到 out（长度≥128） */
+    copyCramToBuffer(out) {
+        if (!this.wasmReady || !this.romLoaded || !this._copyCram || !out || out.byteLength < 128) {
+            return false;
+        }
+        const p = this._malloc(128);
+        if (!p) {
+            return false;
+        }
+        const rc = this._copyCram(p, 128);
+        if (rc !== 0) {
+            this._free(p);
+            return false;
+        }
+        const h8 = this.module.HEAPU8;
+        out.set(new Uint8Array(h8.buffer, h8.byteOffset + p, 128));
+        this._free(p);
+        return true;
+    }
+
+    /**
+     * MD Mode5 图案表图集尺寸（cols 为每行图块数）
+     * @returns {{ w: number, h: number, tiles: number } | null}
+     */
+    getPatternAtlasSize(cols) {
+        if (!this.wasmReady || !this.romLoaded || !this._getPatternAtlasTileCount) {
+            return null;
+        }
+        const tiles = this._getPatternAtlasTileCount() | 0;
+        if (tiles < 1 || cols < 1) {
+            return null;
+        }
+        const rowTiles = cols;
+        const rows = Math.ceil(tiles / rowTiles);
+        return { w: cols * 8, h: rows * 8, tiles };
+    }
+
+    /**
+     * 渲染图案表为 RGBA 到 out（长度≥ w*h*4）
+     * @returns {boolean}
+     */
+    copyPatternAtlasRgba(cols, palLine, out) {
+        if (!this.wasmReady || !this.romLoaded || !this._renderPatternAtlasRgba) {
+            return false;
+        }
+        const sz = this.getPatternAtlasSize(cols);
+        if (!sz) {
+            return false;
+        }
+        const need = sz.w * sz.h * 4;
+        if (!out || out.byteLength < need) {
+            return false;
+        }
+        if (!this._atlasScratchPtr || this._atlasScratchCap < need) {
+            if (this._atlasScratchPtr) {
+                this._free(this._atlasScratchPtr);
+            }
+            this._atlasScratchPtr = this._malloc(need);
+            this._atlasScratchCap = this._atlasScratchPtr ? need : 0;
+        }
+        if (!this._atlasScratchPtr) {
+            return false;
+        }
+        this._renderPatternAtlasRgba(this._atlasScratchPtr, sz.w * 4, cols, palLine | 0);
+        const h8 = this.module.HEAPU8;
+        out.set(new Uint8Array(h8.buffer, h8.byteOffset + this._atlasScratchPtr, need));
+        return true;
     }
 
     /**
