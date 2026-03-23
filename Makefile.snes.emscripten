@@ -1,0 +1,80 @@
+# Snes9x → WebAssembly（Emscripten）
+# 宿主代码：ports/emscripten/snes/host.cpp（与 Genesis 的 ports/emscripten/genesis 并列）
+#
+#   source ~/emsdk/emsdk_env.sh
+
+EMCC := emcc
+ROOT := $(CURDIR)
+SNES9X := $(ROOT)/snes9x
+CORE_DIR := $(SNES9X)
+LIBRETRO_COMM_DIR := $(SNES9X)/libretro/libretro-common
+
+OUTPUT_DIR := build
+WEB_JS_DIR := web/js
+
+HOST_SRC := $(ROOT)/ports/emscripten/snes/host.cpp
+
+include $(SNES9X)/libretro/Makefile.common
+
+OBJ_CXX := $(patsubst $(SNES9X)/%.cpp,$(OUTPUT_DIR)/s9x_%.o,$(SOURCES_CXX))
+OBJ_HOST := $(OUTPUT_DIR)/s9x_host.o
+OBJ_C := $(patsubst $(SNES9X)/%.c,$(OUTPUT_DIR)/s9x_%.o,$(SOURCES_C))
+OBJECTS := $(OBJ_CXX) $(OBJ_HOST) $(OBJ_C)
+
+WASM_FLAGS := -O2 \
+	-Wall \
+	-Wno-unused-parameter \
+	-Wno-missing-field-initializers \
+	-s USE_SDL=2 \
+	-s WASM=1 \
+	-s ALLOW_MEMORY_GROWTH=1 \
+	-s INITIAL_MEMORY=128MB \
+	-s TOTAL_STACK=8MB \
+	-s ASSERTIONS=1 \
+	-s FILESYSTEM=0 \
+	-s EXPORTED_RUNTIME_METHODS="['ccall','cwrap','getValue','setValue','HEAPU8']"
+
+CFLAGS := $(WASM_FLAGS) -std=c99
+
+CXXFLAGS_EM := $(WASM_FLAGS) -std=c++14 \
+	-fno-rtti -fno-exceptions \
+	-DHAVE_STDINT_H -DHAVE_STRINGS_H \
+	-DHAVE_NO_LANGEXTRA \
+	-DRIGHTSHIFT_IS_SAR -D__LIBRETRO__ -DALLOW_CPU_OVERCLOCK
+
+INCFLAGS := -I$(SNES9X)/libretro -I$(LIBRETRO_COMM_DIR)/include -I$(SNES9X) -I$(SNES9X)/apu -I$(SNES9X)/apu/bapu
+
+LDFLAGS := \
+	-s EXPORTED_FUNCTIONS="['_malloc','_free','_emulator_init','_emulator_load_rom','_emulator_run_frame','_emulator_set_input','_emulator_reset','_emulator_get_blit_width','_emulator_get_blit_height','_emulator_copy_frame_rgba','_emulator_get_state_size','_emulator_save_state','_emulator_load_state','_emulator_fill_debug_text']" \
+	-s MODULARIZE=1 \
+	-s EXPORT_NAME='"SnesEmulatorModule"'
+
+.PHONY: all clean snes-wasm help
+
+all: snes-wasm
+
+help:
+	@echo "source ~/emsdk/emsdk_env.sh"
+	@echo "git submodule update --init --recursive   # 需 snes9x 子模块"
+	@echo "make -f Makefile.snes.emscripten"
+
+$(OUTPUT_DIR):
+	mkdir -p $(OUTPUT_DIR)
+
+$(OUTPUT_DIR)/s9x_%.o: $(SNES9X)/%.cpp | $(OUTPUT_DIR)
+	@mkdir -p $(dir $@)
+	$(EMCC) $(INCFLAGS) $(CXXFLAGS_EM) -c $< -o $@
+
+$(OUTPUT_DIR)/s9x_%.o: $(SNES9X)/%.c | $(OUTPUT_DIR)
+	@mkdir -p $(dir $@)
+	$(EMCC) $(INCFLAGS) $(CFLAGS) -c $< -o $@
+
+$(OBJ_HOST): $(HOST_SRC) | $(OUTPUT_DIR)
+	$(EMCC) $(INCFLAGS) $(CXXFLAGS_EM) -c $(HOST_SRC) -o $@
+
+snes-wasm: $(OBJECTS)
+	$(EMCC) $(WASM_FLAGS) $(LDFLAGS) -o $(OUTPUT_DIR)/snes.js $(OBJECTS)
+	cp $(OUTPUT_DIR)/snes.js $(OUTPUT_DIR)/snes.wasm $(WEB_JS_DIR)/
+
+clean:
+	rm -rf $(OUTPUT_DIR)

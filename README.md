@@ -16,10 +16,15 @@
 
 ```
 .
-├── genesis-plus-gx/          # Genesis Plus GX 上游源码（含 core / sdl / libretro 等）
-│   └── sdl/emscripten/       # Web 平台层 main.c（本项目维护）
+├── genesis-plus-gx/          # Genesis Plus GX 上游源码（含 core / sdl 等）
+├── ports/
+│   └── emscripten/
+│       ├── genesis/          # MD Web 平台层：main.c、gfx_layers（本项目维护）
+│       └── snes/             # SNES Web 宿主 host.cpp（需子模块 snes9x + Makefile.snes.emscripten）
 ├── web/                      # 静态前端（可直接 http.server 托管）
-│   ├── index.html
+│   ├── index.html            # 入口导航
+│   ├── megadrive.html        # Mega Drive 模拟器
+│   ├── snes.html             # SNES 模拟器
 │   ├── css/style.css
 │   └── js/
 │       ├── genesis.js / genesis.wasm   # Emscripten 产出（需构建或随仓库提供）
@@ -27,7 +32,8 @@
 ├── build/                    # emcc 中间输出（.gitignore，make 会复制到 web/js/）
 ├── misc/                     # 非运行必需（如旧 demo stub）
 ├── Makefile                  # 入口，转发到 Makefile.emscripten
-├── Makefile.emscripten       # 实际 Wasm 构建
+├── Makefile.emscripten       # MD Wasm 构建
+├── Makefile.snes.emscripten  # SNES Wasm（可选，需 snes9x）
 ├── PROGRESS.md               # 移植进展记录
 └── README.md
 ```
@@ -56,6 +62,8 @@ cd emsdk
 source ./emsdk_env.sh
 ```
 
+若 SDK 已安装在用户主目录（例如 `~/emsdk`），每次开新终端构建前执行：`source ~/emsdk/emsdk_env.sh` 即可。
+
 ### 3. 构建模拟器
 
 ```bash
@@ -76,7 +84,10 @@ cd web
 python3 -m http.server 8080
 ```
 
-然后在浏览器中打开 `http://localhost:8080`
+然后在浏览器中打开，例如：
+- `http://localhost:8080/` — 导航页
+- `http://localhost:8080/megadrive.html` — Mega Drive
+- `http://localhost:8080/snes.html` — SNES（需已构建 `web/js/snes.js`）
 
 ### 5. 演示 / 占位
 
@@ -127,7 +138,7 @@ make -f Makefile.emscripten help
 
 ### Emscripten 平台层
 
-我们在 `genesis-plus-gx/sdl/emscripten/main.c` 中实现了 Emscripten 特定的平台层，它：
+我们在 `ports/emscripten/genesis/main.c` 中实现了 Emscripten 特定的平台层（与上游 `genesis-plus-gx` 分离，便于维护），它：
 
 - 替换了传统的 `while(1)` 主循环为 `emscripten_set_main_loop()`
 - 使用 Emscripten 的 FS API 处理文件 I/O
@@ -150,7 +161,7 @@ make -f Makefile.emscripten help
 
 本项目使用 Genesis Plus GX 作为模拟器核心。主要修改：
 
-1. 添加 Emscripten 平台层 (`genesis-plus-gx/sdl/emscripten/`)
+1. 添加 Emscripten 平台层 (`ports/emscripten/genesis/`)
 2. Web 前端 (`web/`)
 3. 构建脚本 (`Makefile.emscripten`)
 

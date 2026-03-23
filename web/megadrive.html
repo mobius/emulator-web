@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sega Mega Drive Emulator</title>
+    <link rel="stylesheet" href="css/style.css?v=29">
+</head>
+<body>
+    <div class="app-container">
+        <header class="header">
+            <div class="header-brand">
+                <h1 class="title">🎮 Mega Drive Emulator</h1>
+                <p class="header-nav"><a href="snes.html">切换到 SNES 模拟器</a></p>
+            </div>
+            <div class="status" id="status">正在初始化...</div>
+        </header>
+
+        <main class="main">
+            <div class="screen-container">
+                <div class="screen-main">
+                    <canvas id="screen" width="640" height="480" tabindex="0" title="点击画布后可用键盘控制"></canvas>
+                    <div class="drop-overlay" id="dropOverlay">
+                        <div class="drop-text">拖拽 ROM 文件到这里</div>
+                    </div>
+                </div>
+                <label class="gfx-layer-strip-toggle"><input type="checkbox" id="gfxLayerStripToggle"> 主画面下显示分层（B / A+窗 / 背景 / 精灵）</label>
+                <div id="gfxLayerStripWrap" class="gfx-layer-strip-wrap" hidden>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">Plane B</span><canvas class="gfx-layer-canvas" data-layer="0" width="1" height="1"></canvas></div>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">A + Window</span><canvas class="gfx-layer-canvas" data-layer="1" width="1" height="1"></canvas></div>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">背景合并</span><canvas class="gfx-layer-canvas" data-layer="2" width="1" height="1"></canvas></div>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">精灵</span><canvas class="gfx-layer-canvas" data-layer="3" width="1" height="1"></canvas></div>
+                </div>
+                <p id="gfxLayerNote" class="gfx-layer-note" hidden>MD Mode5：B 与 A+窗 在 SMS/其他模式下可能为黑；单层里 VDP 透明像素（0x40）显示为棋盘格。精灵层为与合并背景的差分，无精灵处为全透明。点击某一格放大预览，再点该格或按 Esc 还原。</p>
+                <div id="gfxDebugAssetsBelow" class="gfx-debug-assets-below" hidden>
+                    <div class="gfx-debug-assets-toolbar">
+                        <label class="gfx-pal-line-label">图集使用调色板行
+                            <select id="gfxPalLineSelect" title="8×8 图块像素取 CRAM 的哪一行（每行 16 色）">
+                                <option value="0">0</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p class="gfx-debug-assets-caption">CRAM（64 色，4×16）</p>
+                    <canvas id="gfxPaletteCanvas" class="gfx-palette-canvas" width="320" height="80" aria-label="VDP 调色板"></canvas>
+                    <p class="gfx-debug-assets-caption">图案表（reg#4 基址，最多 512 块，MD Mode5）</p>
+                    <canvas id="gfxPatternAtlasCanvas" class="gfx-pattern-atlas-canvas gfx-pattern-atlas-canvas--main" width="256" height="128" aria-label="图案图集"></canvas>
+                    <p id="gfxDebugAssetsNote" class="gfx-debug-assets-note"></p>
+                </div>
+            </div>
+
+            <div class="controls-panel">
+                <div class="section">
+                    <h3>ROM 文件</h3>
+                    <div class="file-input-wrapper">
+                        <input type="file" id="romInput" accept=".bin,.gen,.md,.smd">
+                        <label for="romInput" class="btn btn-primary">选择 ROM 文件</label>
+                    </div>
+                </div>
+
+                <div class="section section-save-slots">
+                    <h3>存档</h3>
+                    <div id="saveSlots" class="save-slots" aria-label="存档"></div>
+                    <input type="file" id="slotImportInput" accept=".state,.bin,application/octet-stream" style="display: none;">
+                </div>
+
+                <div class="section">
+                    <h3>控制</h3>
+                    <div class="emulation-buttons">
+                        <button class="btn btn-secondary" id="resetBtn">重置</button>
+                        <button class="btn btn-secondary" id="pauseBtn">暂停</button>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h3>按键说明</h3>
+                    <div class="key-map">
+                        <div class="key-row">
+                            <span class="key">↑ ↓ ← →</span>
+                            <span class="key-desc">方向</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">Z</span>
+                            <span class="key-desc">A</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">X</span>
+                            <span class="key-desc">B</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">C</span>
+                            <span class="key-desc">C</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">Enter</span>
+                            <span class="key-desc">Start</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section section-gfx-debug">
+                    <h3>图形调试</h3>
+                    <label class="gfx-debug-toggle"><input type="checkbox" id="gfxDebugToggle"> 显示 VDP / 视口（调色板与图集在主画面下）</label>
+                    <div id="gfxDebugWrap" class="gfx-debug-wrap" hidden>
+                        <p class="gfx-debug-sidebar-hint">调色板与图案图集在主画面下方显示。</p>
+                        <pre id="gfxDebugPanel" class="gfx-debug-panel"></pre>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h3>调试日志</h3>
+                    <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+                        <button class="btn btn-secondary" id="copyLogBtn" style="flex: 1; padding: 6px 12px; font-size: 13px;">复制日志</button>
+                        <button class="btn btn-secondary" id="clearLogBtn" style="flex: 1; padding: 6px 12px; font-size: 13px;">清空日志</button>
+                    </div>
+                    <div id="debugLog" style="background: #000; color: #0f0; font-family: monospace; padding: 10px; border-radius: 8px; max-height: 150px; overflow-y: auto; font-size: 12px;"></div>
+                </div>
+            </div>
+        </main>
+
+        <div class="touch-controls" id="touchControls">
+            <div class="dpad">
+                <button class="touch-btn" data-key="up">↑</button>
+                <div class="dpad-middle">
+                    <button class="touch-btn" data-key="left">←</button>
+                    <button class="touch-btn" data-key="right">→</button>
+                </div>
+                <button class="touch-btn" data-key="down">↓</button>
+            </div>
+            <div class="action-buttons">
+                <button class="touch-btn action" data-key="start">START</button>
+                <button class="touch-btn action" data-key="a">A</button>
+                <button class="touch-btn action" data-key="b">B</button>
+                <button class="touch-btn action" data-key="c">C</button>
+            </div>
+        </div>
+
+        <footer class="footer">
+            <p>基于 Genesis Plus GX | WebAssembly 移植</p>
+        </footer>
+    </div>
+
+    <script>
+        const debugLog = document.getElementById('debugLog');
+        const copyLogBtn = document.getElementById('copyLogBtn');
+        const clearLogBtn = document.getElementById('clearLogBtn');
+        let logHistory = [];
+
+        function log(msg) {
+            console.log(msg);
+            const time = new Date().toLocaleTimeString();
+            const logLine = `[${time}] ${msg}`;
+            logHistory.unshift(logLine);
+            debugLog.innerHTML = `<div>${logLine}</div>` + debugLog.innerHTML;
+        }
+
+        async function copyLog() {
+            const fullLog = logHistory.join('\n');
+            try {
+                await navigator.clipboard.writeText(fullLog);
+                copyLogBtn.textContent = '已复制!';
+                setTimeout(() => {
+                    copyLogBtn.textContent = '复制日志';
+                }, 1500);
+            } catch (e) {
+                const textarea = document.createElement('textarea');
+                textarea.value = fullLog;
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                copyLogBtn.textContent = '已复制!';
+                setTimeout(() => {
+                    copyLogBtn.textContent = '复制日志';
+                }, 1500);
+            }
+        }
+
+        function clearLog() {
+            logHistory = [];
+            debugLog.innerHTML = '';
+            log('Log cleared');
+        }
+
+        copyLogBtn.addEventListener('click', copyLog);
+        clearLogBtn.addEventListener('click', clearLog);
+
+        log('Page loaded');
+    </script>
+
+    <script src="js/genesis.js?v=27"></script>
+    <script src="js/emulator.js?v=27"></script>
+    <script src="js/gfxDebug.js?v=28"></script>
+    <script src="js/gfxLayerStrip.js?v=25"></script>
+    <script src="js/saveSlots.js?v=23"></script>
+    <script src="js/controller.js"></script>
+    <script src="js/ui.js?v=23"></script>
+    <script src="js/app.js?v=23"></script>
+</body>
+</html>

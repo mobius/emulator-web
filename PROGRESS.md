@@ -10,7 +10,7 @@
 
 ## 已完成工作
 
-### 1. Emscripten 平台层 (`genesis-plus-gx/sdl/emscripten/main.c`)
+### 1. Emscripten 平台层 (`ports/emscripten/genesis/main.c`)
 
 - 导出函数（与前端 `emulator.js` 的 `cwrap` 一致）：
   - `emulator_init()` — SDL、默认配置、SDL 音频设备、帧缓冲与 `bitmap` 绑定
@@ -75,13 +75,13 @@
 
 #### 4.3 图形调试（VDP 文本 + 调色板 / 图案图集）
 
-- **Wasm**（`main.c`）：除寄存器与视口相关导出外，另有 **`emulator_copy_cram`**、**`emulator_get_pattern_table_base`**、**`emulator_get_pattern_atlas_tile_count`**、**`emulator_render_pattern_atlas_rgba`**（MD Mode5，图案数据来自 VRAM **`(reg[4]&7)<<13`** 起最多 512 个 8×8 图块；调色板行 0–3 可选；像素 `0` 为棋盘格）。
+- **Wasm**（`ports/emscripten/genesis/main.c`）：除寄存器与视口相关导出外，另有 **`emulator_copy_cram`**、**`emulator_get_pattern_table_base`**、**`emulator_get_pattern_atlas_tile_count`**、**`emulator_render_pattern_atlas_rgba`**（MD Mode5，图案数据来自 VRAM **`(reg[4]&7)<<13`** 起最多 512 个 8×8 图块；调色板行 0–3 可选；像素 `0` 为棋盘格）。
 - **Makefile.emscripten**：上述符号在 `EXPORTED_FUNCTIONS` 中。
 - **前端**：`web/js/gfxDebug.js` + `emulator.getGraphicsDebugInfo()` / `copyCramToBuffer` / `copyPatternAtlasRgba` 等；勾选后 **侧栏仅 VDP 文本**，**调色板与图集在主游戏画面下方**全宽展示（`?v=` 已随迭代递增，编写时约 **v=28**）；`localStorage`：`gpgx_gfx_debug`。
 
 #### 4.4 主窗口下 VDP 分层预览（`EMSCRIPTEN_GFX_LAYERS`）
 
-- **核心**：`genesis-plus-gx/sdl/emscripten/gfx_layers.c` + `vdp_render.c` 钩子；**Mode5 判定与 vdp 一致为 `reg[1]&0x04`**（勿用 `reg[12]&0x04`，否则 B/A+窗 曾被整屏清黑）。
+- **核心**：`ports/emscripten/genesis/gfx_layers.c` + `vdp_render.c` 钩子；**Mode5 判定与 vdp 一致为 `reg[1]&0x04`**（勿用 `reg[12]&0x04`，否则 B/A+窗 曾被整屏清黑）。`gfx_layers.h` 通过 `Makefile.emscripten` 的 `-Iports/emscripten/genesis` 与 `#include "gfx_layers.h"` 解析。
 - **前端**：`web/js/gfxLayerStrip.js` — Plane B、A+窗、背景合并、精灵差分；单层 `0x40` 在背景三格为棋盘格、精灵格为全透明；点击格子放大；`web/index.html` + `style.css` 布局。
 - **状态**：分层与精灵差分仍为调试近似，见下表「已知问题」。
 

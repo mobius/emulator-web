@@ -45,7 +45,7 @@
 #include "sms_ntsc.h"
 
 #ifdef EMSCRIPTEN_GFX_LAYERS
-#include "../sdl/emscripten/gfx_layers.h"
+#include "gfx_layers.h"
 #endif
 
 #ifndef HAVE_NO_SPRITE_LIMIT

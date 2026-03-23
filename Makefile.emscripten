@@ -8,7 +8,9 @@ EMCC := emcc
 GENESIS_DIR := genesis-plus-gx
 CORE_DIR := $(GENESIS_DIR)/core
 SDL_DIR := $(GENESIS_DIR)/sdl
-EMSCRIPTEN_DIR := $(SDL_DIR)/emscripten
+# Web 平台层统一放在仓库根 ports/emscripten/（与 SNES 的 ports/emscripten/snes 并列）
+PORTS_DIR := ports/emscripten
+EMSCRIPTEN_DIR := $(PORTS_DIR)/genesis
 
 # Output
 OUTPUT_DIR := build
@@ -59,7 +61,8 @@ INCLUDES := \
 	-I$(CORE_DIR)/cd_hw \
 	-I$(CORE_DIR)/ntsc \
 	-I$(SDL_DIR) \
-	-I$(SDL_DIR)/sdl2
+	-I$(SDL_DIR)/sdl2 \
+	-I$(EMSCRIPTEN_DIR)
 
 # Core sources (minimal set)
 CORE_SRCS := \

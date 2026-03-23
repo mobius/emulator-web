@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SNES (Snes9x) WebAssembly</title>
+    <link rel="stylesheet" href="css/style.css?v=29">
+</head>
+<body>
+    <div class="app-container">
+        <header class="header">
+            <div class="header-brand">
+                <h1 class="title">🎮 SNES 模拟器</h1>
+                <p class="header-nav"><a href="megadrive.html">切换到 Mega Drive 模拟器</a></p>
+            </div>
+            <div class="status" id="status">正在初始化...</div>
+        </header>
+
+        <main class="main">
+            <div class="screen-container">
+                <div class="screen-main">
+                    <canvas id="screen" width="512" height="448" tabindex="0" title="点击画布后可用键盘"></canvas>
+                    <div class="drop-overlay" id="dropOverlay">
+                        <div class="drop-text">拖拽 .sfc / .smc 到这里</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="controls-panel">
+                <div class="section">
+                    <h3>ROM</h3>
+                    <div class="file-input-wrapper">
+                        <input type="file" id="romInput" accept=".smc,.sfc,.swc,.fig,.bs">
+                        <label for="romInput" class="btn btn-primary">选择 ROM</label>
+                    </div>
+                </div>
+
+                <div class="section section-save-slots">
+                    <h3>存档</h3>
+                    <div id="saveSlots" class="save-slots" aria-label="存档"></div>
+                    <input type="file" id="slotImportInput" accept=".state,.bin,application/octet-stream" style="display: none;">
+                </div>
+
+                <div class="section">
+                    <h3>控制</h3>
+                    <div class="emulation-buttons">
+                        <button class="btn btn-secondary" id="resetBtn">重置</button>
+                        <button class="btn btn-secondary" id="pauseBtn">暂停</button>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h3>键盘</h3>
+                    <div class="key-map">
+                        <div class="key-row"><span class="key">方向 / WASD</span><span class="key-desc">十字键</span></div>
+                        <div class="key-row"><span class="key">Z</span><span class="key-desc">B</span></div>
+                        <div class="key-row"><span class="key">X</span><span class="key-desc">Y</span></div>
+                        <div class="key-row"><span class="key">C</span><span class="key-desc">A</span></div>
+                        <div class="key-row"><span class="key">V</span><span class="key-desc">Select</span></div>
+                        <div class="key-row"><span class="key">Enter 空格</span><span class="key-desc">Start</span></div>
+                        <div class="key-row"><span class="key">Q / E</span><span class="key-desc">L / R</span></div>
+                    </div>
+                </div>
+
+                <div class="section section-gfx-debug">
+                    <h3>调试</h3>
+                    <label class="gfx-debug-toggle"><input type="checkbox" id="snesDebugToggle"> 显示 PPU / IPPU 摘要</label>
+                    <pre id="snesDebugPanel" class="gfx-debug-panel" hidden></pre>
+                </div>
+
+                <div class="section">
+                    <h3>调试日志</h3>
+                    <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+                        <button class="btn btn-secondary" id="copyLogBtn" style="flex: 1; padding: 6px 12px; font-size: 13px;">复制日志</button>
+                        <button class="btn btn-secondary" id="clearLogBtn" style="flex: 1; padding: 6px 12px; font-size: 13px;">清空日志</button>
+                    </div>
+                    <div id="debugLog" style="background: #000; color: #0f0; font-family: monospace; padding: 10px; border-radius: 8px; max-height: 150px; overflow-y: auto; font-size: 12px;"></div>
+                </div>
+            </div>
+        </main>
+
+        <div class="touch-controls" id="touchControls">
+            <div class="dpad">
+                <button class="touch-btn" data-key="up">↑</button>
+                <div class="dpad-middle">
+                    <button class="touch-btn" data-key="left">←</button>
+                    <button class="touch-btn" data-key="right">→</button>
+                </div>
+                <button class="touch-btn" data-key="down">↓</button>
+            </div>
+            <div class="action-buttons">
+                <button class="touch-btn action" data-key="select">SEL</button>
+                <button class="touch-btn action" data-key="start">START</button>
+                <button class="touch-btn action" data-key="l">L</button>
+                <button class="touch-btn action" data-key="r">R</button>
+                <button class="touch-btn action" data-key="y">Y</button>
+                <button class="touch-btn action" data-key="b">B</button>
+                <button class="touch-btn action" data-key="a">A</button>
+                <button class="touch-btn action" data-key="x">X</button>
+            </div>
+        </div>
+
+        <footer class="footer">
+            <p>基于 Snes9x（libretro 核心路径）| Emscripten</p>
+        </footer>
+    </div>
+
+    <script>
+        const debugLog = document.getElementById('debugLog');
+        const copyLogBtn = document.getElementById('copyLogBtn');
+        const clearLogBtn = document.getElementById('clearLogBtn');
+        let logHistory = [];
+        function log(msg) {
+            console.log(msg);
+            const time = new Date().toLocaleTimeString();
+            const logLine = `[${time}] ${msg}`;
+            logHistory.unshift(logLine);
+            debugLog.innerHTML = `<div>${logLine}</div>` + debugLog.innerHTML;
+        }
+        async function copyLog() {
+            const fullLog = logHistory.join('\n');
+            try {
+                await navigator.clipboard.writeText(fullLog);
+                copyLogBtn.textContent = '已复制!';
+                setTimeout(() => { copyLogBtn.textContent = '复制日志'; }, 1500);
+            } catch (e) {
+                const textarea = document.createElement('textarea');
+                textarea.value = fullLog;
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+            }
+        }
+        function clearLog() {
+            logHistory = [];
+            debugLog.innerHTML = '';
+            log('Log cleared');
+        }
+        copyLogBtn.addEventListener('click', copyLog);
+        clearLogBtn.addEventListener('click', clearLog);
+        log('Page loaded (SNES)');
+    </script>
+
+    <script src="js/snes.js?v=1"></script>
+    <script src="js/snes-emulator.js?v=1"></script>
+    <script src="js/snes-debug.js?v=1"></script>
+    <script src="js/snes-saveSlots.js?v=1"></script>
+    <script src="js/snes-controller.js?v=1"></script>
+    <script src="js/snes-ui.js?v=1"></script>
+    <script src="js/snes-app.js?v=1"></script>
+</body>
+</html>

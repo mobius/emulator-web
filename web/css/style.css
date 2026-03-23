@@ -40,6 +40,27 @@ body {
     border: 1px solid var(--border);
 }
 
+.header-brand {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.header-nav {
+    font-size: 0.9rem;
+    font-weight: 400;
+}
+
+.header-nav a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.header-nav a:hover {
+    text-decoration: underline;
+    color: var(--accent-hover);
+}
+
 .title {
     font-size: 1.8rem;
     font-weight: 700;
