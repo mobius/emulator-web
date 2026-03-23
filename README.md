@@ -16,8 +16,8 @@
 
 ```
 .
-├── genesis-plus-gx/          # Git 子模块：Genesis Plus GX 上游（固定提交见 patches/genesis-plus-gx/README.md）
-├── patches/genesis-plus-gx/  # 相对上游的补丁（构建前由 Makefile 自动应用）
+├── genesis-plus-gx/          # Git 子模块：Genesis Plus GX（Web 端口改动在子模块内提交，超仓记录指针）
+├── patches/genesis-plus-gx/  # 历史补丁归档（对照用，构建不再应用）
 ├── ports/
 │   └── emscripten/
 │       ├── genesis/          # MD Web 平台层：main.c、gfx_layers（本项目维护）
@@ -73,14 +73,14 @@ cd /path/to/project
 # 拉取子模块（含 genesis-plus-gx、snes9x 等）
 git submodule update --init --recursive
 
-# 构建 WebAssembly 模块（会先对 genesis-plus-gx 应用 patches/genesis-plus-gx/*.patch）
+# 构建 WebAssembly 模块（使用子模块当前检出提交，无需打补丁）
 # 根目录 `make` 等价于下面一条
 make -f Makefile.emscripten
 # 或
 make
 ```
 
-若需将 `genesis-plus-gx` 恢复为纯净上游树（丢弃补丁产生的修改），可执行 `./scripts/reset-genesis-plus-gx-submodule.sh`，再按需重新 `make`。
+若需将 `genesis-plus-gx` 检出到旧的上游基准提交以便对比，可执行 `./scripts/reset-genesis-plus-gx-submodule.sh`；恢复本仓库端口树请再执行 `git submodule update --init genesis-plus-gx`。
 
 ### 4. 运行
 

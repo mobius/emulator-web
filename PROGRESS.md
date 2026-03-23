@@ -40,12 +40,12 @@
 
 - `emcc` + `USE_SDL=2`、`WASM`、`USE_16BPP_RENDERING`、`LSB_FIRST` 等；输出 `web/js/genesis.js` + `genesis.wasm`。
 
-#### 3.1 上游子模块与补丁（2026-03-23）
+#### 3.1 上游子模块与端口提交（2026-03-23 更新）
 
-- **`genesis-plus-gx`**：Git **子模块**，固定上游提交 **`c3df2d2b439c84d4ab4d2c58fb65101853485305`**（与补丁基准一致；详见 `patches/genesis-plus-gx/README.md`）。
-- **补丁**：`patches/genesis-plus-gx/*.patch` 覆盖相对上游的改动（`loadrom` 内存加载、`vdp_render` 的 `EMSCRIPTEN_GFX_LAYERS` 钩子、`sdl2/main.c` 等）。
-- **应用**：`scripts/apply-genesis-plus-gx-patches.sh` 在构建前由 Makefile 调用；用子模块内 **`.patches-applied.sum`**（根 `.gitignore`）做幂等；**`scripts/reset-genesis-plus-gx-submodule.sh`** 可还原纯净上游树。
-- **默认目标**：`Makefile.emscripten` 中设置 **`.DEFAULT_GOAL := all`**，避免 `apply-gpgx-patches` 写在 `all` 之前时，根 `Makefile` 子调用 `make -f Makefile.emscripten` 只执行补丁、不跑 `emcc`。
+- **`genesis-plus-gx`**：Git **子模块**；Web 端口改动（`loadrom` 内存加载、`vdp_render` 的 `EMSCRIPTEN_GFX_LAYERS` 钩子、`sdl2/main.c` 等）**直接提交在子模块内**，超仓通过子模块指针引用（与 SNES 子模块方式一致）。
+- **`patches/genesis-plus-gx/*.patch`**：仅作相对旧基准 **`c3df2d2b439c84d4ab4d2c58fb65101853485305`** 的归档对照；**构建不再打补丁**。`scripts/apply-genesis-plus-gx-patches.sh` 为废弃占位（提示并退出 0）。
+- **还原上游对比树**：`scripts/reset-genesis-plus-gx-submodule.sh` 检出上述基准提交；恢复端口树请在仓库根 **`git submodule update --init genesis-plus-gx`**。
+- **`Makefile.emscripten`**：设置 **`.DEFAULT_GOAL := all`**，`genesis.js` 目标不再依赖补丁步骤。
 
 #### 3.2 SNES Web（Snes9x / `Makefile.snes.emscripten`，2026-03-23）
 
