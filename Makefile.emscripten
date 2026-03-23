@@ -174,11 +174,19 @@ SRCS := \
 	$(SDL_SRCS) \
 	$(TREMOR_SRCS)
 
+# 第一个「非 . 开头」的目标会成为默认目标；apply-gpgx-patches 若写在 all 之前会导致根目录 `make` 只打补丁不编译
+.DEFAULT_GOAL := all
+
+# 上游子模块固定提交见 patches/genesis-plus-gx/README.md；构建前先应用补丁
+.PHONY: apply-gpgx-patches
+apply-gpgx-patches:
+	@./scripts/apply-genesis-plus-gx-patches.sh
+
 # Default target
 all: $(WEB_JS_DIR)/genesis.js
 
 # Build the WebAssembly module
-$(WEB_JS_DIR)/genesis.js: $(SRCS)
+$(WEB_JS_DIR)/genesis.js: apply-gpgx-patches $(SRCS)
 	@mkdir -p $(OUTPUT_DIR)
 	@mkdir -p $(WEB_JS_DIR)
 	@echo "Building Genesis Plus GX for WebAssembly..."
@@ -202,12 +210,13 @@ help:
 	@echo "Genesis Plus GX - WebAssembly Port"
 	@echo ""
 	@echo "Targets:"
-	@echo "  all    - Build the WebAssembly module (default)"
-	@echo "  clean  - Remove build artifacts"
-	@echo "  help   - Show this help message"
+	@echo "  all                  - Build the WebAssembly module (default)"
+	@echo "  apply-gpgx-patches   - Apply patches/genesis-plus-gx/*.patch to submodule"
+	@echo "  clean                - Remove build artifacts"
+	@echo "  help                 - Show this help message"
 	@echo ""
 	@echo "Prerequisites:"
 	@echo "  - Emscripten SDK (https://emscripten.org)"
 	@echo "  - Run 'source /path/to/emsdk/emsdk_env.sh' before building"
 
-.PHONY: all clean help
+.PHONY: all clean help apply-gpgx-patches

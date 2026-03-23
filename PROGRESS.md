@@ -2,7 +2,7 @@
 
 ## 状态概要
 
-**最后更新**: 2026-03-23（图形调试：侧栏 VDP 文本 + **主画面下**调色板/图案图集；主窗口下 VDP 分层条；`EMSCRIPTEN_GFX_LAYERS` + CRAM/图集 Wasm 导出；分层预览**已知未完全解决**，见下表）  
+**最后更新**: 2026-03-23（**Genesis Plus GX 改为 Git 子模块** + `patches/genesis-plus-gx/` 补丁链与构建前自动应用；`Makefile.emscripten` 增加 `.DEFAULT_GOAL := all` 修复根目录 `make` 只打补丁不编译的问题；本地 **`make` + `http.server` 验证通过**；图形调试与分层预览状态同前表）  
 **当前阶段**: P1 — 音频/画面/输入已稳，存档与侧栏体验已落地，可继续做多游戏与性能验证  
 **用户确认**: ✅ **声音**；✅ **画面**；✅ **键盘**；✅ **8 槽存档 + 导出/导入**（侧栏交互与密度已按反馈多轮调整）。
 
@@ -39,6 +39,13 @@
 ### 3. 构建 (`Makefile.emscripten`)
 
 - `emcc` + `USE_SDL=2`、`WASM`、`USE_16BPP_RENDERING`、`LSB_FIRST` 等；输出 `web/js/genesis.js` + `genesis.wasm`。
+
+#### 3.1 上游子模块与补丁（2026-03-23）
+
+- **`genesis-plus-gx`**：Git **子模块**，固定上游提交 **`c3df2d2b439c84d4ab4d2c58fb65101853485305`**（与补丁基准一致；详见 `patches/genesis-plus-gx/README.md`）。
+- **补丁**：`patches/genesis-plus-gx/*.patch` 覆盖相对上游的改动（`loadrom` 内存加载、`vdp_render` 的 `EMSCRIPTEN_GFX_LAYERS` 钩子、`sdl2/main.c` 等）。
+- **应用**：`scripts/apply-genesis-plus-gx-patches.sh` 在构建前由 Makefile 调用；用子模块内 **`.patches-applied.sum`**（根 `.gitignore`）做幂等；**`scripts/reset-genesis-plus-gx-submodule.sh`** 可还原纯净上游树。
+- **默认目标**：`Makefile.emscripten` 中设置 **`.DEFAULT_GOAL := all`**，避免 `apply-gpgx-patches` 写在 `all` 之前时，根 `Makefile` 子调用 `make -f Makefile.emscripten` 只执行补丁、不跑 `emcc`。
 
 ### 4. 前端
 
@@ -111,11 +118,16 @@
 ## 常用命令
 
 ```bash
-# 本地预览（勿用 file:// 打开 wasm）
+# 首次克隆后拉取子模块
+git submodule update --init --recursive
+
+# 本地预览（勿用 file:// 打开 wasm；端口占用时可换 8765 等）
 cd web && python3 -m http.server 8080
 
-# 编译（示例 emsdk 路径）
+# 编译（示例 emsdk 路径；根目录 make 会先应用补丁再 emcc）
 source ~/emsdk/emsdk_env.sh
+make
+# 或
 make -f Makefile.emscripten
 ```
 

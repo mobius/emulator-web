@@ -1,0 +1,283 @@
+--- a/core/loadrom.c
++++ b/core/loadrom.c
+@@ -539,8 +539,87 @@
+       /* mark all BOOTROM as unloaded  */
+       system_bios &= ~(0x10 | SYSTEM_SMS | SYSTEM_GG);
+       return 0;
++    }
++  }
++}
++
++/***************************************************************************
++ * rom_apply_cartridge_filetype
++ *
++ * Uppercase extension, set system_hw, apply MDX / byte-swap / .smd transforms.
++ * ROM must already be in cart.rom; *size is updated in place.
++ ***************************************************************************/
++static void rom_apply_cartridge_filetype(int *size, char extension[4])
++{
++  int i;
++  int s = *size;
++
++  *(uint32 *)(extension) &= 0xdfdfdfdf;
++
++  /* auto-detect system hardware from ROM file extension */
++  if (!memcmp("SMS", &extension[0], 3))
++  {
++    /* Master System II hardware */
++    system_hw = SYSTEM_SMS2;
++  }
++  else if (!memcmp("GG", &extension[1], 2))
++  {
++    /* Game Gear hardware (GG mode) */
++    system_hw = SYSTEM_GG;
++  }
++  else if (!memcmp("SG", &extension[1], 2))
++  {
++    /* SG-1000 hardware */
++    system_hw = SYSTEM_SG;
++  }
++  else
++  {
++    /* default is Mega Drive / Genesis hardware (16-bit mode) */
++    system_hw = SYSTEM_MD;
++
++    /* decode .MDX format */
++    if (!memcmp("MDX", &extension[0], 3))
++    {
++      for (i = 4; i < s - 1; i++)
++      {
++        cart.rom[i-4] = cart.rom[i] ^ 0x40;
++      }
++      s = s - 5;
++    }
++
++    /* auto-detect byte-swapped dumps */
++    if (!memcmp((char *)(cart.rom + 0x100),"ESAGM GE ARDVI E", 16) ||
++        !memcmp((char *)(cart.rom + 0x100),"ESAGG NESESI", 12) ||
++        !memcmp((char *)(cart.rom + 0x80000 + 0x100),"ESAGM GE ARDVI E", 16) ||
++        !memcmp((char *)(cart.rom + 0x80000 + 0x100),"ESAGG NESESI", 12))
++    {
++      for(i = 0; i < s; i += 2)
++      {
++        uint8 temp = cart.rom[i];
++        cart.rom[i] = cart.rom[i+1];
++        cart.rom[i+1] = temp;
++      }
++    }
++  }
++
++  /* auto-detect 512 byte extra header (.smd interleaved dumps) */
++  if (memcmp((char *)(cart.rom + 0x100), "SEGA", 4) && ((s / 512) & 1) && !(s % 512))
++  {
++    /* remove header */
++    s -= 512;
++    memmove (cart.rom, cart.rom + 512, s);
++
++    /* assume interleaved Mega Drive / Genesis ROM format (.smd) */
++    if (system_hw == SYSTEM_MD)
++    {
++      for (i = 0; i < (s / 0x4000); i++)
++      {
++        deinterleave_block (cart.rom + (i * 0x4000));
++      }
+     }
+   }
++
++  *size = s;
+ }
+ 
+ /***************************************************************************
+@@ -613,73 +692,9 @@
+       
+       /* error loading file */
+       return 0;
+-    }
+-
+-    /* convert lower case file extension to upper case */
+-    *(uint32 *)(extension) &= 0xdfdfdfdf;
+-
+-    /* auto-detect system hardware from ROM file extension */
+-    if (!memcmp("SMS", &extension[0], 3))
+-    {
+-      /* Master System II hardware */
+-      system_hw = SYSTEM_SMS2;
+-    }
+-    else if (!memcmp("GG", &extension[1], 2))
+-    {
+-      /* Game Gear hardware (GG mode) */
+-      system_hw = SYSTEM_GG;
+-    }
+-    else if (!memcmp("SG", &extension[1], 2))
+-    {
+-      /* SG-1000 hardware */
+-      system_hw = SYSTEM_SG;
+-    }
+-    else
+-    {
+-      /* default is Mega Drive / Genesis hardware (16-bit mode) */
+-      system_hw = SYSTEM_MD;
+-
+-      /* decode .MDX format */
+-      if (!memcmp("MDX", &extension[0], 3))
+-      {
+-        for (i = 4; i < size - 1; i++)
+-        {
+-          cart.rom[i-4] = cart.rom[i] ^ 0x40;
+-        }
+-        size = size - 5;
+-      }
+-
+-      /* auto-detect byte-swapped dumps */
+-      if (!memcmp((char *)(cart.rom + 0x100),"ESAGM GE ARDVI E", 16) ||
+-          !memcmp((char *)(cart.rom + 0x100),"ESAGG NESESI", 12) ||
+-          !memcmp((char *)(cart.rom + 0x80000 + 0x100),"ESAGM GE ARDVI E", 16) ||
+-          !memcmp((char *)(cart.rom + 0x80000 + 0x100),"ESAGG NESESI", 12))
+-      {
+-        for(i = 0; i < size; i += 2)
+-        {
+-          uint8 temp = cart.rom[i];
+-          cart.rom[i] = cart.rom[i+1];
+-          cart.rom[i+1] = temp;
+-        }
+-      }
+     }
+ 
+-    /* auto-detect 512 byte extra header */
+-    if (memcmp((char *)(cart.rom + 0x100), "SEGA", 4) && ((size / 512) & 1) && !(size % 512))
+-    {
+-      /* remove header */
+-      size -= 512;
+-      memmove (cart.rom, cart.rom + 512, size);
+-
+-      /* assume interleaved Mega Drive / Genesis ROM format (.smd) */
+-      if (system_hw == SYSTEM_MD)
+-      {
+-        for (i = 0; i < (size / 0x4000); i++)
+-        {
+-          deinterleave_block (cart.rom + (i * 0x4000));
+-        }
+-      }
+-    }
++    rom_apply_cartridge_filetype(&size, extension);
+   }
+     
+   /* initialize ROM size */
+@@ -1038,6 +1053,117 @@
+   rompath[i] = 0;
+ 
+   return(1);
++}
++
++/***************************************************************************
++ * load_rom_from_memory
++ *
++ * Load cartridge ROM from a buffer (WebAssembly / embedded frontends).
++ * filename may be NULL (treated as .bin) or a basename with extension.
++ * Returns 1 on success, 0 on error. Does not call system_init().
++ ***************************************************************************/
++int load_rom_from_memory(const uint8 *data, int size, const char *filename)
++{
++  char extension[4];
++  const char *dot;
++  int i;
++
++#ifdef USE_DYNAMIC_ALLOC
++  if (!ext)
++  {
++    ext = (external_t *)calloc(1, sizeof(external_t));
++    if (!ext) return 0;
++  }
++#endif
++
++  ggenie_shutdown();
++  areplay_shutdown();
++
++  if (cart.romsize > 0x800000)
++  {
++    cdd.loaded = 0;
++  }
++
++  if (size <= 0 || size > MAXROMSIZE)
++  {
++    return 0;
++  }
++
++  memcpy(cart.rom, data, size);
++
++  extension[0] = 'B';
++  extension[1] = 'I';
++  extension[2] = 'N';
++  extension[3] = 0;
++
++  if (filename)
++  {
++    dot = strrchr(filename, '.');
++    if (dot && dot[1])
++    {
++      for (i = 0; i < 3 && dot[i + 1] && dot[i + 1] != '.'; i++)
++      {
++        extension[i] = (char)toupper((int)dot[i + 1]);
++      }
++      for (; i < 3; i++)
++      {
++        extension[i] = 0;
++      }
++    }
++  }
++
++  if (size > 0x800000)
++  {
++    system_bios &= ~0x10;
++  }
++  else if (size > 0x400000)
++  {
++    system_bios &= ~(SYSTEM_SMS | SYSTEM_GG);
++  }
++
++  rom_apply_cartridge_filetype(&size, extension);
++
++  cart.romsize = size;
++  getrominfo((char *)(cart.rom));
++  get_region((char *)(cart.rom));
++
++#ifdef LSB_FIRST
++  /* 16-bit ROM specific */
++  if (system_hw == SYSTEM_MD)
++  {
++    for (i = 0; i < cart.romsize; i += 2)
++    {
++      uint8 temp = cart.rom[i];
++      cart.rom[i] = cart.rom[i+1];
++      cart.rom[i+1] = temp;
++    }
++  }
++#endif
++
++  if (strstr(rominfo.consoletype, "SEGA PICO") != NULL)
++  {
++    system_hw = SYSTEM_PICO;
++  }
++
++  romtype = system_hw;
++
++  if (filename)
++  {
++    strncpy(rompath, filename, sizeof(rompath) - 1);
++    rompath[sizeof(rompath) - 1] = 0;
++    i = (int)strlen(rompath);
++    while ((i > 0) && (rompath[i-1] != '/') && (rompath[i-1] != '\\'))
++    {
++      i--;
++    }
++    rompath[i] = 0;
++  }
++  else
++  {
++    rompath[0] = 0;
++  }
++
++  return 1;
+ }
+ 
+ /****************************************************************************

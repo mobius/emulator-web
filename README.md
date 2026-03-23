@@ -16,7 +16,8 @@
 
 ```
 .
-├── genesis-plus-gx/          # Genesis Plus GX 上游源码（含 core / sdl 等）
+├── genesis-plus-gx/          # Git 子模块：Genesis Plus GX 上游（固定提交见 patches/genesis-plus-gx/README.md）
+├── patches/genesis-plus-gx/  # 相对上游的补丁（构建前由 Makefile 自动应用）
 ├── ports/
 │   └── emscripten/
 │       ├── genesis/          # MD Web 平台层：main.c、gfx_layers（本项目维护）
@@ -64,17 +65,23 @@ source ./emsdk_env.sh
 
 若 SDK 已安装在用户主目录（例如 `~/emsdk`），每次开新终端构建前执行：`source ~/emsdk/emsdk_env.sh` 即可。
 
-### 3. 构建模拟器
+### 3. 获取子模块与构建模拟器
 
 ```bash
 # 回到项目目录
 cd /path/to/project
 
-# 构建 WebAssembly 模块（根目录 `make` 等价于下面一条）
+# 拉取子模块（含 genesis-plus-gx、snes9x 等）
+git submodule update --init --recursive
+
+# 构建 WebAssembly 模块（会先对 genesis-plus-gx 应用 patches/genesis-plus-gx/*.patch）
+# 根目录 `make` 等价于下面一条
 make -f Makefile.emscripten
 # 或
 make
 ```
+
+若需将 `genesis-plus-gx` 恢复为纯净上游树（丢弃补丁产生的修改），可执行 `./scripts/reset-genesis-plus-gx-submodule.sh`，再按需重新 `make`。
 
 ### 4. 运行
 

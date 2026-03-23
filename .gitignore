@@ -34,3 +34,13 @@ node_modules/
 # Genesis Plus GX 上游附带的预编译产物（可自行从源码构建）
 genesis-plus-gx/builds/*.dll
 genesis-plus-gx/builds/*.dol
+
+# 与上游对比的临时克隆（勿入库）
+_upstream-gpgx/
+
+# SDL2 本地构建产物（子模块内生成，勿提交）
+genesis-plus-gx/sdl/build_sdl2/
+genesis-plus-gx/sdl/gen_sdl2
+
+# 补丁应用校验（构建生成，勿提交）
+genesis-plus-gx/.patches-applied.sum
