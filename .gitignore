@@ -1,0 +1,33 @@
+# Emscripten 中间输出（最终文件由 Makefile 复制到 web/js/）
+build/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# 本地工具配置（勿入库）
+.claude/
+.gemini/
+.cursor/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 本地存档 / 电池存档（可选）
+*.srm
+*.state
+
+# 若在本仓库放 ROM 测试，请用专用目录并忽略（版权文件勿提交）
+roms/
+
+# Node（若后续增加前端工具链）
+node_modules/
+
+# Genesis Plus GX 上游附带的预编译产物（可自行从源码构建）
+genesis-plus-gx/builds/*.dll
+genesis-plus-gx/builds/*.dol

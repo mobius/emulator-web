@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sega Mega Drive Emulator</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <header class="header">
+            <h1 class="title">🎮 Mega Drive Emulator</h1>
+            <div class="status" id="status">正在初始化...</div>
+        </header>
+
+        <main class="main">
+            <div class="screen-container">
+                <canvas id="screen" width="640" height="480"></canvas>
+                <div class="drop-overlay" id="dropOverlay">
+                    <div class="drop-text">拖拽 ROM 文件到这里</div>
+                </div>
+            </div>
+
+            <div class="controls-panel">
+                <div class="section">
+                    <h3>ROM 文件</h3>
+                    <div class="file-input-wrapper">
+                        <input type="file" id="romInput" accept=".bin,.gen,.md,.smd">
+                        <label for="romInput" class="btn btn-primary">选择 ROM 文件</label>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h3>状态</h3>
+                    <div class="state-buttons">
+                        <button class="btn btn-secondary" id="saveStateBtn">存档</button>
+                        <button class="btn btn-secondary" id="loadStateBtn">读档</button>
+                        <button class="btn btn-secondary" id="downloadStateBtn">下载存档</button>
+                        <input type="file" id="stateInput" accept=".state" style="display: none;">
+                        <button class="btn btn-secondary" id="uploadStateBtn">上传存档</button>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h3>控制</h3>
+                    <div class="emulation-buttons">
+                        <button class="btn btn-secondary" id="resetBtn">重置</button>
+                        <button class="btn btn-secondary" id="pauseBtn">暂停</button>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h3>按键说明</h3>
+                    <div class="key-map">
+                        <div class="key-row">
+                            <span class="key">↑ ↓ ← →</span>
+                            <span class="key-desc">方向</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">Z</span>
+                            <span class="key-desc">A</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">X</span>
+                            <span class="key-desc">B</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">C</span>
+                            <span class="key-desc">C</span>
+                        </div>
+                        <div class="key-row">
+                            <span class="key">Enter</span>
+                            <span class="key-desc">Start</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h3>调试日志</h3>
+                    <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+                        <button class="btn btn-secondary" id="copyLogBtn" style="flex: 1; padding: 6px 12px; font-size: 13px;">复制日志</button>
+                        <button class="btn btn-secondary" id="clearLogBtn" style="flex: 1; padding: 6px 12px; font-size: 13px;">清空日志</button>
+                    </div>
+                    <div id="debugLog" style="background: #000; color: #0f0; font-family: monospace; padding: 10px; border-radius: 8px; max-height: 150px; overflow-y: auto; font-size: 12px;"></div>
+                </div>
+            </div>
+        </main>
+
+        <div class="touch-controls" id="touchControls">
+            <div class="dpad">
+                <button class="touch-btn" data-key="up">↑</button>
+                <div class="dpad-middle">
+                    <button class="touch-btn" data-key="left">←</button>
+                    <button class="touch-btn" data-key="right">→</button>
+                </div>
+                <button class="touch-btn" data-key="down">↓</button>
+            </div>
+            <div class="action-buttons">
+                <button class="touch-btn action" data-key="start">START</button>
+                <button class="touch-btn action" data-key="a">A</button>
+                <button class="touch-btn action" data-key="b">B</button>
+                <button class="touch-btn action" data-key="c">C</button>
+            </div>
+        </div>
+
+        <footer class="footer">
+            <p>基于 Genesis Plus GX | WebAssembly 移植</p>
+        </footer>
+    </div>
+
+    <script>
+        // Simple debug logger
+        const debugLog = document.getElementById('debugLog');
+        const copyLogBtn = document.getElementById('copyLogBtn');
+        const clearLogBtn = document.getElementById('clearLogBtn');
+        let logHistory = [];
+
+        function log(msg) {
+            console.log(msg);
+            const time = new Date().toLocaleTimeString();
+            const logLine = `[${time}] ${msg}`;
+            logHistory.unshift(logLine);
+            debugLog.innerHTML = `<div>${logLine}</div>` + debugLog.innerHTML;
+        }
+
+        async function copyLog() {
+            const fullLog = logHistory.join('\n');
+            try {
+                await navigator.clipboard.writeText(fullLog);
+                copyLogBtn.textContent = '已复制!';
+                setTimeout(() => {
+                    copyLogBtn.textContent = '复制日志';
+                }, 1500);
+            } catch (e) {
+                // Fallback
+                const textarea = document.createElement('textarea');
+                textarea.value = fullLog;
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                copyLogBtn.textContent = '已复制!';
+                setTimeout(() => {
+                    copyLogBtn.textContent = '复制日志';
+                }, 1500);
+            }
+        }
+
+        function clearLog() {
+            logHistory = [];
+            debugLog.innerHTML = '';
+            log('Log cleared');
+        }
+
+        copyLogBtn.addEventListener('click', copyLog);
+        clearLogBtn.addEventListener('click', clearLog);
+
+        log('Page loaded');
+    </script>
+
+    <script src="js/genesis.js?v=11"></script>
+    <script src="js/emulator.js?v=11"></script>
+    <script src="js/controller.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
