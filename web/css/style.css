@@ -182,14 +182,111 @@ body {
     height: 0;
 }
 
-.state-buttons,
+.section-save-slots h3 {
+    margin-bottom: 8px;
+}
+
+.save-slots {
+    display: block;
+}
+
+.save-slot-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background: var(--bg-secondary);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+}
+
+.slot-save-load-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.save-slot-panel > .slot-save-load-row + .slot-save-load-row {
+    margin-top: 0;
+}
+
+.slot-save-load-row .btn {
+    flex: 1;
+    min-width: 100px;
+    padding: 8px 12px;
+    font-size: 0.85rem;
+}
+
+.slot-tab-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 0;
+    width: 100%;
+}
+
+.slot-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 1px;
+    margin: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--accent);
+    font-size: 0.82rem;
+    font-weight: 600;
+    font-family: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+
+.slot-tab:hover {
+    color: var(--accent-hover);
+    background: rgba(233, 69, 96, 0.12);
+    text-decoration: none;
+}
+
+.slot-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.slot-tab.active {
+    color: #fff;
+    background: var(--accent);
+    text-decoration: none;
+    box-shadow: 0 2px 8px rgba(233, 69, 96, 0.35);
+}
+
+.slot-tab.active:hover {
+    color: #fff;
+    background: var(--accent-hover);
+}
+
+.slot-tab--used:not(.active) {
+    color: var(--success);
+}
+
+.slot-meta-line {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    line-height: 1.35;
+    min-height: 1.35em;
+    word-break: break-word;
+    margin-top: 1px;
+}
+
 .emulation-buttons {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
 }
 
-.state-buttons .btn,
 .emulation-buttons .btn {
     flex: 1;
     min-width: 100px;

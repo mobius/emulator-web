@@ -287,15 +287,16 @@ class Emulator {
         const sizePtrBuf = this._malloc(4);
         this.module.setValue(sizePtrBuf, stateSize, 'i32');
 
+        /* C 端成功时返回 state_save 写入的字节数（>0），失败为 -1 */
         const result = this._saveState(bufPtr, sizePtrBuf);
-        if (result !== 0) {
+        if (result < 0) {
             this._free(bufPtr);
             this._free(sizePtrBuf);
             log('[Emulator] saveState failed: ' + result);
             return null;
         }
 
-        const actualSize = this.module.getValue(sizePtrBuf, 'i32');
+        const actualSize = result > 0 ? result : this.module.getValue(sizePtrBuf, 'i32');
         const stateData = new Uint8Array(this.module.HEAPU8.buffer, bufPtr, actualSize).slice();
 
         this._free(bufPtr);
@@ -322,6 +323,12 @@ class Emulator {
 
         log('[Emulator] State loaded');
         return true;
+    }
+
+    /** 读档后刷新画面（不推进一帧模拟） */
+    redrawFrame() {
+        if (!this.wasmReady || !this.romLoaded || !this.ctx) return;
+        this._renderFrame();
     }
 }
 

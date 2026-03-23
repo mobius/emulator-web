@@ -2,13 +2,49 @@ class UI {
     constructor() {
         log('UI constructor called');
         this.elements = {};
+        /** @type {number} 当前选中的槽位索引 0..7，默认 0（槽位 1） */
+        this._activeSlotIndex = 0;
     }
 
     init() {
         log('UI.init() called');
         this.cacheElements();
+        this.buildSaveSlotPanel();
+        this.cacheSlotPanelElements();
         this.setupEvents();
+        this.setupSaveSlotEvents();
+        this.setActiveSlotIndex(0, false);
+        this.updateActiveSlotMeta();
         this.setStatus('UI 初始化完成');
+    }
+
+    buildSaveSlotPanel() {
+        const root = document.getElementById('saveSlots');
+        if (!root || root.dataset.panelBuilt === '1') return;
+        root.dataset.panelBuilt = '1';
+
+        let tabs = '';
+        for (let i = 0; i < saveSlotStore.SLOT_COUNT; i++) {
+            const n = i + 1;
+            const selected = i === 0 ? 'true' : 'false';
+            const cls = i === 0 ? 'slot-tab active' : 'slot-tab';
+            tabs += `<button type="button" class="${cls}" data-slot="${i}" role="tab" aria-selected="${selected}" aria-label="槽位 ${n}">${n}</button>`;
+        }
+
+        root.innerHTML = `
+            <div class="save-slot-panel">
+                <div class="slot-save-load-row">
+                    <button type="button" id="slotSaveBtn" class="btn btn-secondary">保存</button>
+                    <button type="button" id="slotLoadBtn" class="btn btn-secondary">读取</button>
+                </div>
+                <div class="slot-save-load-row">
+                    <button type="button" id="slotExportBtn" class="btn btn-secondary">导出</button>
+                    <button type="button" id="slotImportBtn" class="btn btn-secondary">导入</button>
+                </div>
+                <div id="slotTabStrip" class="slot-tab-strip" role="tablist" aria-label="槽位 1–8">${tabs}</div>
+                <div id="activeSlotMeta" class="slot-meta-line">…</div>
+            </div>
+        `;
     }
 
     cacheElements() {
@@ -17,15 +53,140 @@ class UI {
             screen: document.getElementById('screen'),
             dropOverlay: document.getElementById('dropOverlay'),
             romInput: document.getElementById('romInput'),
-            stateInput: document.getElementById('stateInput'),
-            saveStateBtn: document.getElementById('saveStateBtn'),
-            loadStateBtn: document.getElementById('loadStateBtn'),
-            downloadStateBtn: document.getElementById('downloadStateBtn'),
-            uploadStateBtn: document.getElementById('uploadStateBtn'),
+            slotImportInput: document.getElementById('slotImportInput'),
             resetBtn: document.getElementById('resetBtn'),
             pauseBtn: document.getElementById('pauseBtn')
         };
         log('UI elements cached');
+    }
+
+    cacheSlotPanelElements() {
+        Object.assign(this.elements, {
+            slotTabStrip: document.getElementById('slotTabStrip'),
+            activeSlotMeta: document.getElementById('activeSlotMeta'),
+            slotSaveBtn: document.getElementById('slotSaveBtn'),
+            slotLoadBtn: document.getElementById('slotLoadBtn'),
+            slotExportBtn: document.getElementById('slotExportBtn'),
+            slotImportBtn: document.getElementById('slotImportBtn')
+        });
+    }
+
+    getActiveSlotIndex() {
+        return this._activeSlotIndex;
+    }
+
+    /** @returns {string} 当前 ROM 的存档桶键，未加载或无校验时为空 */
+    getRomHashForSlots() {
+        return (typeof app !== 'undefined' && app.romHash) ? app.romHash : '';
+    }
+
+    /**
+     * @param {number} index 0..7
+     * @param {boolean} refreshMeta 是否刷新当前槽说明（初始化第二步会单独调 meta）
+     */
+    setActiveSlotIndex(index, refreshMeta = true) {
+        if (typeof saveSlotStore !== 'undefined') {
+            index = Math.max(0, Math.min(saveSlotStore.SLOT_COUNT - 1, index | 0));
+        } else {
+            index = Math.max(0, Math.min(7, index | 0));
+        }
+        this._activeSlotIndex = index;
+
+        const strip = this.elements.slotTabStrip;
+        if (strip) {
+            strip.querySelectorAll('.slot-tab').forEach((el) => {
+                const i = parseInt(el.getAttribute('data-slot'), 10);
+                const on = i === index;
+                el.classList.toggle('active', on);
+                el.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+        }
+
+        if (refreshMeta) {
+            this.updateActiveSlotMeta();
+        }
+    }
+
+    async updateActiveSlotMeta() {
+        const el = this.elements.activeSlotMeta;
+        if (!el || typeof saveSlotStore === 'undefined') return;
+        const romHash = this.getRomHashForSlots();
+        const i = this.getActiveSlotIndex();
+        if (!romHash) {
+            el.textContent = '';
+            return;
+        }
+        try {
+            const rec = await saveSlotStore.get(romHash, i);
+            el.textContent = saveSlotStore.formatMeta(rec);
+        } catch (e) {
+            el.textContent = '读取失败';
+        }
+    }
+
+    async updateSlotTabUsedState() {
+        const strip = this.elements.slotTabStrip;
+        if (!strip || typeof saveSlotStore === 'undefined') return;
+        const tabs = strip.querySelectorAll('.slot-tab');
+        const romHash = this.getRomHashForSlots();
+        for (let i = 0; i < tabs.length; i++) {
+            if (!romHash) {
+                tabs[i].classList.remove('slot-tab--used');
+                continue;
+            }
+            try {
+                const rec = await saveSlotStore.get(romHash, i);
+                const used = !!(rec && rec.data && rec.data.byteLength);
+                tabs[i].classList.toggle('slot-tab--used', used);
+            } catch (e) {
+                tabs[i].classList.remove('slot-tab--used');
+            }
+        }
+    }
+
+    async refreshSaveSlots() {
+        await this.updateSlotTabUsedState();
+        await this.updateActiveSlotMeta();
+    }
+
+    setupSaveSlotEvents() {
+        this.elements.slotTabStrip?.addEventListener('click', (e) => {
+            const tab = e.target.closest('.slot-tab');
+            if (!tab) return;
+            e.preventDefault();
+            const i = parseInt(tab.getAttribute('data-slot'), 10);
+            if (Number.isNaN(i)) return;
+            this.setActiveSlotIndex(i);
+        });
+
+        this.elements.slotSaveBtn?.addEventListener('click', () => {
+            if (typeof app !== 'undefined') app.saveToSlot(this.getActiveSlotIndex());
+        });
+        this.elements.slotLoadBtn?.addEventListener('click', () => {
+            if (typeof app !== 'undefined') app.loadFromSlot(this.getActiveSlotIndex());
+        });
+        this.elements.slotExportBtn?.addEventListener('click', () => {
+            if (typeof app !== 'undefined') app.exportSlot(this.getActiveSlotIndex());
+        });
+        this.elements.slotImportBtn?.addEventListener('click', () => {
+            this.elements.slotImportInput?.click();
+        });
+
+        if (this.elements.slotImportInput) {
+            this.elements.slotImportInput.addEventListener('change', async (e) => {
+                const file = e.target.files && e.target.files[0];
+                e.target.value = '';
+                if (!file || typeof app === 'undefined') return;
+                const slot = this.getActiveSlotIndex();
+                try {
+                    const buf = await file.arrayBuffer();
+                    await app.importRawToSlot(slot, new Uint8Array(buf));
+                } catch (err) {
+                    console.error(err);
+                    this.setStatus('导入文件失败');
+                }
+            });
+        }
     }
 
     setupEvents() {
@@ -49,16 +210,6 @@ class UI {
         this.elements.romInput.addEventListener('change', (e) => {
             if (e.target.files && e.target.files[0]) {
                 this.handleROMfile(e.target.files[0]);
-            }
-        });
-
-        this.elements.saveStateBtn.addEventListener('click', () => this.saveState());
-        this.elements.loadStateBtn.addEventListener('click', () => this.loadState());
-        this.elements.downloadStateBtn.addEventListener('click', () => this.downloadState());
-        this.elements.uploadStateBtn.addEventListener('click', () => this.elements.stateInput.click());
-        this.elements.stateInput.addEventListener('change', (e) => {
-            if (e.target.files && e.target.files[0]) {
-                this.uploadState(e.target.files[0]);
             }
         });
 
@@ -86,11 +237,6 @@ class UI {
             this.setStatus('ROM 加载出错');
         }
     }
-
-    saveState() { this.setStatus('状态已保存'); }
-    loadState() { this.setStatus('状态已加载'); }
-    downloadState() { this.setStatus('存档已下载'); }
-    async uploadState(file) { this.setStatus('存档已上传'); }
 
     resetEmulator() {
         log('resetEmulator called');

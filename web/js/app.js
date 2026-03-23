@@ -4,6 +4,10 @@ class App {
         this.isRunning = false;
         this.isPaused = false;
         this.currentState = null;
+        /** @type {string} 当前 ROM 文件名（槽位元数据展示） */
+        this.romBasename = '';
+        /** @type {string} 当前 ROM 内容 SHA-256 十六进制（存档分桶键，与加载的 ROM 一致） */
+        this.romHash = '';
     }
 
     async init() {
@@ -16,6 +20,9 @@ class App {
         if (typeof ui !== 'undefined') {
             log('Initializing UI...');
             ui.init();
+            if (ui.refreshSaveSlots) {
+                ui.refreshSaveSlots();
+            }
         }
 
         if (typeof controller !== 'undefined') {
@@ -53,8 +60,29 @@ class App {
     async loadROM(arrayBuffer, fileName) {
         log('App.loadROM() called');
         if (!emulator) return false;
+        const base = (fileName && String(fileName).split(/[/\\]/).pop()) || 'game.bin';
+        this.romBasename = base;
+
+        let hash = '';
+        try {
+            hash = await romSha256Hex(arrayBuffer);
+        } catch (e) {
+            log('romSha256Hex: ' + e);
+            if (typeof ui !== 'undefined') {
+                ui.setStatus('无法计算 ROM 校验（存档将不可用）');
+            }
+        }
+
         const success = await emulator.loadROM(arrayBuffer, fileName);
-        if (success) this.start();
+        if (success) {
+            this.romHash = hash;
+            this.start();
+            if (typeof ui !== 'undefined' && ui.refreshSaveSlots) {
+                ui.refreshSaveSlots();
+            }
+        } else {
+            this.romHash = '';
+        }
         return success;
     }
 
@@ -115,6 +143,137 @@ class App {
         this.currentState = data;
         return emulator.loadState(data);
     }
+
+    async saveToSlot(slot) {
+        if (typeof saveSlotStore === 'undefined') return false;
+        if (!emulator || !emulator.romLoaded) {
+            if (typeof ui !== 'undefined') ui.setStatus('请先加载 ROM');
+            return false;
+        }
+        if (!this.romHash) {
+            if (typeof ui !== 'undefined') ui.setStatus('无 ROM 校验，无法存档');
+            return false;
+        }
+        const wasPaused = this.isPaused;
+        if (!wasPaused) emulator.pause();
+        try {
+            const data = emulator.saveState();
+            if (!data) {
+                if (typeof ui !== 'undefined') ui.setStatus('存档失败');
+                return false;
+            }
+            await saveSlotStore.put(this.romHash, slot, { romKey: this.romBasename, data });
+            if (typeof ui !== 'undefined') {
+                ui.setStatus('已保存');
+                await ui.refreshSaveSlots();
+            }
+            return true;
+        } catch (e) {
+            log('saveToSlot: ' + e);
+            if (typeof ui !== 'undefined') ui.setStatus('存档失败: ' + (e.message || String(e)));
+            return false;
+        } finally {
+            if (!wasPaused) emulator.resume();
+        }
+    }
+
+    async loadFromSlot(slot) {
+        if (typeof saveSlotStore === 'undefined') return false;
+        if (!emulator || !emulator.romLoaded) {
+            if (typeof ui !== 'undefined') ui.setStatus('请先加载 ROM');
+            return false;
+        }
+        if (!this.romHash) {
+            if (typeof ui !== 'undefined') ui.setStatus('无 ROM 校验，无法读档');
+            return false;
+        }
+        let rec;
+        try {
+            rec = await saveSlotStore.get(this.romHash, slot);
+        } catch (e) {
+            log('loadFromSlot get: ' + e);
+            if (typeof ui !== 'undefined') ui.setStatus('读取槽位失败');
+            return false;
+        }
+        if (!rec || !rec.data || !rec.data.byteLength) {
+            if (typeof ui !== 'undefined') ui.setStatus('无档');
+            return false;
+        }
+        const wasPaused = this.isPaused;
+        if (!wasPaused) emulator.pause();
+        try {
+            const u8 = rec.data instanceof Uint8Array ? rec.data : new Uint8Array(rec.data);
+            const loaded = emulator.loadState(u8);
+            if (!loaded) {
+                if (typeof ui !== 'undefined') ui.setStatus('读档失败（数据无效）');
+                return false;
+            }
+            emulator.redrawFrame();
+            if (typeof ui !== 'undefined') {
+                ui.setStatus('已读取');
+            }
+            return true;
+        } finally {
+            if (!wasPaused) emulator.resume();
+        }
+    }
+
+    /** 仅写入浏览器槽位，不立即载入模拟器 */
+    async importRawToSlot(slot, uint8) {
+        if (typeof saveSlotStore === 'undefined') return false;
+        if (!this.romHash) {
+            if (typeof ui !== 'undefined') ui.setStatus('请先加载 ROM');
+            return false;
+        }
+        if (!uint8 || !uint8.byteLength) {
+            if (typeof ui !== 'undefined') ui.setStatus('无数据');
+            return false;
+        }
+        try {
+            await saveSlotStore.put(this.romHash, slot, { romKey: this.romBasename || 'import', data: uint8 });
+            if (typeof ui !== 'undefined') {
+                ui.setStatus('已导入');
+                await ui.refreshSaveSlots();
+            }
+            return true;
+        } catch (e) {
+            log('importRawToSlot: ' + e);
+            if (typeof ui !== 'undefined') ui.setStatus('导入失败: ' + (e.message || String(e)));
+            return false;
+        }
+    }
+
+    async exportSlot(slot) {
+        if (typeof saveSlotStore === 'undefined') return false;
+        if (!this.romHash) {
+            if (typeof ui !== 'undefined') ui.setStatus('请先加载 ROM');
+            return false;
+        }
+        let rec;
+        try {
+            rec = await saveSlotStore.get(this.romHash, slot);
+        } catch (e) {
+            if (typeof ui !== 'undefined') ui.setStatus('读取槽位失败');
+            return false;
+        }
+        if (!rec || !rec.data || !rec.data.byteLength) {
+            if (typeof ui !== 'undefined') ui.setStatus('无档');
+            return false;
+        }
+        const u8 = rec.data instanceof Uint8Array ? rec.data : new Uint8Array(rec.data);
+        const blob = new Blob([u8], { type: 'application/octet-stream' });
+        const safe = (this.romBasename || 'game').replace(/[^\w.-]+/g, '_');
+        const h8 = this.romHash.slice(0, 8);
+        const name = `gpgx-${h8}-s${slot + 1}-${safe}-${rec.savedAt}.state`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        if (typeof ui !== 'undefined') ui.setStatus('已导出');
+        return true;
+    }
+
 }
 
 log('Creating app instance');

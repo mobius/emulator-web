@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sega Mega Drive Emulator</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=21">
 </head>
 <body>
     <div class="app-container">
@@ -30,15 +30,10 @@
                     </div>
                 </div>
 
-                <div class="section">
-                    <h3>状态</h3>
-                    <div class="state-buttons">
-                        <button class="btn btn-secondary" id="saveStateBtn">存档</button>
-                        <button class="btn btn-secondary" id="loadStateBtn">读档</button>
-                        <button class="btn btn-secondary" id="downloadStateBtn">下载存档</button>
-                        <input type="file" id="stateInput" accept=".state" style="display: none;">
-                        <button class="btn btn-secondary" id="uploadStateBtn">上传存档</button>
-                    </div>
+                <div class="section section-save-slots">
+                    <h3>存档</h3>
+                    <div id="saveSlots" class="save-slots" aria-label="存档"></div>
+                    <input type="file" id="slotImportInput" accept=".state,.bin,application/octet-stream" style="display: none;">
                 </div>
 
                 <div class="section">
@@ -158,10 +153,11 @@
         log('Page loaded');
     </script>
 
-    <script src="js/genesis.js?v=11"></script>
-    <script src="js/emulator.js?v=11"></script>
+    <script src="js/genesis.js?v=14"></script>
+    <script src="js/emulator.js?v=14"></script>
+    <script src="js/saveSlots.js?v=21"></script>
     <script src="js/controller.js"></script>
-    <script src="js/ui.js"></script>
-    <script src="js/app.js"></script>
+    <script src="js/ui.js?v=21"></script>
+    <script src="js/app.js?v=21"></script>
 </body>
 </html>
