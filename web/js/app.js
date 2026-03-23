@@ -7,8 +7,12 @@ class App {
     }
 
     async init() {
+        if (this._initDone) return;
+        if (this._initInFlight) return;
+        this._initInFlight = true;
         log('App.init() called');
 
+        try {
         if (typeof ui !== 'undefined') {
             log('Initializing UI...');
             ui.init();
@@ -36,7 +40,14 @@ class App {
         }
 
         this.isRunning = true;
+        this._initDone = true;
+        if (typeof controller !== 'undefined') {
+            controller.updateState();
+        }
         log('App ready!');
+        } finally {
+            this._initInFlight = false;
+        }
     }
 
     async loadROM(arrayBuffer, fileName) {
@@ -51,6 +62,9 @@ class App {
         log('App.start() called');
         if (!emulator) return;
         this.isPaused = false;
+        if (typeof controller !== 'undefined') {
+            controller.updateState();
+        }
         emulator.start();
         if (ui) {
             ui.elements.pauseBtn.textContent = '暂停';
