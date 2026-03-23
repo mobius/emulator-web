@@ -18,6 +18,8 @@
 #include "gfx.h"
 #include "ppu.h"
 
+extern struct SLineMatrixData LineMatrixData[240];
+
 #define SOUND_FREQUENCY 32040
 #define SOUND_SAMPLES_SIZE 2048
 #define MAX_FB_W 512
@@ -35,6 +37,8 @@
 static int g_emulator_ok = 0;
 static int g_rom_loaded = 0;
 static uint16_t g_pad0 = 0;
+/** 1：不向 SDL 缓冲写入采样（控制区「静音」） */
+static volatile int g_audio_muted = 0;
 
 static uint16_t g_rgb565_copy[MAX_FB_W * MAX_FB_H];
 static int g_fb_w = SNES_WIDTH;
@@ -344,7 +348,7 @@ static void snes_subtiles_for_meta16(uint16_t W, uint16_t *tl, uint16_t *tr, uin
 	*br = d;
 }
 
-/* 返回 0 有效；-1 当前模式下该层无意义；-2 Mode7 的 BG0（占位）；-3 Mode7 其他层空 */
+/* 返回 0 有效；-1 无；-3 Mode7 非 BG1；-4 Mode7 的 BG1（单独 Mode7 预览区） */
 static int snes_bg_depth_for_layer(int bg, int *depth_bits, unsigned *start_pal)
 {
 	if (bg < 0 || bg > 3) {
@@ -400,7 +404,8 @@ static int snes_bg_depth_for_layer(int bg, int *depth_bits, unsigned *start_pal)
 		*depth_bits = 4;
 		return 0;
 	case 7:
-		return (bg == 0) ? -2 : -3;
+		/* BG1（bg==0）为 Mode7 层：不在 BG 条带渲染，由独立 emulator_render_mode7_screen_rgba 提供 */
+		return (bg == 0) ? -4 : -3;
 	default:
 		*depth_bits = 4;
 		return 0;
@@ -420,6 +425,168 @@ static void snes_fill_solid_rgba(uint8_t *dst, int w, int h, int stride, uint8_t
 	}
 }
 
+/* 与 tileimpl.h DrawMode7 中 CLIP_10_BIT_SIGNED 一致 */
+static int snes_m7_clip10(int a)
+{
+	return ((a & 0x2000) != 0) ? (a | ~0x3ff) : (a & 0x3ff);
+}
+
+static void snes_fb565_to_rgba(uint16_t pixel, uint8_t *d)
+{
+	unsigned r = ((unsigned)(pixel >> 11) & 0x1Fu) * 255u / 31u;
+	unsigned g = ((unsigned)(pixel >> 5) & 0x3Fu) * 255u / 63u;
+	unsigned b = ((unsigned)pixel & 0x1Fu) * 255u / 31u;
+	d[0] = (uint8_t)r;
+	d[1] = (uint8_t)g;
+	d[2] = (uint8_t)b;
+	d[3] = 255;
+}
+
+static void snes_mode7_byte_to_rgba(uint8_t pb, int px, int py, uint8_t *rgba)
+{
+	const uint8_t pix = (uint8_t)(pb & 0xffu);
+	if (pix == 0) {
+		snes_put_pixel0_rgba(px, py, rgba);
+		return;
+	}
+	if (Memory.FillRAM[0x2130] & 1) {
+		snes_fb565_to_rgba(DirectColourMaps[0][pix], rgba);
+	} else {
+		snes_cg555_to_rgba(PPU.CGDATA[pix], rgba);
+	}
+}
+
+/* Mode7 取图素：与 tileimpl.h DrawTileNormal Mode7 分支一致 */
+static bool snes_mode7_fetch_map_pixel(int X, int Y, uint8_t *bout)
+{
+	uint8_t *VRAM1 = Memory.VRAM + 1;
+
+	/* $211A bit6-7=0（含 1 归一成 0）：硬件对图块坐标做 10 位环绕，不是“越界即透明” */
+	if (!PPU.Mode7Repeat) {
+		const int xw = X & 0x3ff;
+		const int yw = Y & 0x3ff;
+		uint8_t *TileData = VRAM1 + (Memory.VRAM[((yw & ~7) << 5) + ((xw >> 2) & ~1)] << 7);
+		*bout = *(TileData + ((yw & 7) << 4) + ((xw & 7) << 1));
+		return true;
+	}
+	if (((X | Y) & ~0x3ff) == 0) {
+		const int xw = X & 0x3ff;
+		const int yw = Y & 0x3ff;
+		uint8_t *TileData = VRAM1 + (Memory.VRAM[((yw & ~7) << 5) + ((xw >> 2) & ~1)] << 7);
+		*bout = *(TileData + ((yw & 7) << 4) + ((xw & 7) << 1));
+		return true;
+	}
+	if (PPU.Mode7Repeat == 3) {
+		*bout = *(VRAM1 + ((Y & 7) << 4) + ((X & 7) << 1));
+		return true;
+	}
+	return false;
+}
+
+/* 屏幕 (sx,sy) + 该行矩阵 → 图块空间坐标 */
+static void snes_mode7_screen_to_map_xy(int sx, int sy, const struct SLineMatrixData *l, int *Xout, int *Yout)
+{
+	const int32_t HOffset = ((int32_t)l->M7HOFS << 19) >> 19;
+	const int32_t VOffset = ((int32_t)l->M7VOFS << 19) >> 19;
+	const int32_t CentreX = ((int32_t)l->CentreX << 19) >> 19;
+	const int32_t CentreY = ((int32_t)l->CentreY << 19) >> 19;
+
+	const int starty = PPU.Mode7VFlip ? (255 - (sy + 1)) : (sy + 1);
+
+	const int yy = snes_m7_clip10((int)(VOffset - CentreY));
+	const int BB = ((l->MatrixB * starty) & ~63) + ((l->MatrixB * yy) & ~63) + (int)(CentreX << 8);
+	const int DD = ((l->MatrixD * starty) & ~63) + ((l->MatrixD * yy) & ~63) + (int)(CentreY << 8);
+
+	const int startx0 = PPU.Mode7HFlip ? 255 : 0;
+	const int aa = PPU.Mode7HFlip ? -(int)l->MatrixA : (int)l->MatrixA;
+	const int cc = PPU.Mode7HFlip ? -(int)l->MatrixC : (int)l->MatrixC;
+
+	const int xx = snes_m7_clip10((int)(HOffset - CentreX));
+	const int AA = l->MatrixA * startx0 + ((l->MatrixA * xx) & ~63) + sx * aa;
+	const int CC = l->MatrixC * startx0 + ((l->MatrixC * xx) & ~63) + sx * cc;
+
+	*Xout = (AA + BB) >> 8;
+	*Yout = (CC + DD) >> 8;
+}
+
+/* 读档后偶发 LineMatrixData 尚未更新：回退到当前 PPU 矩阵，避免 Mode7 预览整块失效。 */
+static bool snes_mode7_line_matrix_valid(const struct SLineMatrixData *l)
+{
+	if (!l) {
+		return false;
+	}
+	return (l->MatrixA != 0 || l->MatrixB != 0 || l->MatrixC != 0 || l->MatrixD != 0);
+}
+
+/** Mode7「屏幕」预览：每扫描线用 LineMatrixData[sy]（含 HDMA 改矩阵） */
+static int snes_render_mode7_screen_rgba(uint8_t *dst, int stride_bytes, int w, int h, int dst_size)
+{
+	if (!dst || w < 1 || h < 1) {
+		return -1;
+	}
+	const int max_line = 239;
+	const int hh = (h > max_line + 1) ? (max_line + 1) : h;
+	const int need = w * hh * 4;
+	if (stride_bytes < w * 4 || dst_size < need) {
+		return -1;
+	}
+	for (int sy = 0; sy < hh; sy++) {
+		const struct SLineMatrixData *l = &LineMatrixData[sy];
+		struct SLineMatrixData fallback;
+		if (!snes_mode7_line_matrix_valid(l)) {
+			fallback.MatrixA = PPU.MatrixA;
+			fallback.MatrixB = PPU.MatrixB;
+			fallback.MatrixC = PPU.MatrixC;
+			fallback.MatrixD = PPU.MatrixD;
+			fallback.CentreX = PPU.CentreX;
+			fallback.CentreY = PPU.CentreY;
+			fallback.M7HOFS = PPU.M7HOFS;
+			fallback.M7VOFS = PPU.M7VOFS;
+			l = &fallback;
+		}
+		for (int sx = 0; sx < w; sx++) {
+			int X, Y;
+			snes_mode7_screen_to_map_xy(sx, sy, l, &X, &Y);
+			uint8_t *d = dst + sy * stride_bytes + sx * 4;
+			uint8_t pb;
+			if (snes_mode7_fetch_map_pixel(X, Y, &pb)) {
+				snes_mode7_byte_to_rgba(pb, sx, sy, d);
+			} else {
+				snes_put_pixel0_rgba(sx, sy, d);
+			}
+		}
+	}
+	return 0;
+}
+
+/** 未变形平面图：128×128 字符格，每格取该 8×8 区中心像素的 Mode7 图素（坐标 0..1023） */
+#define SNES_M7_PLAN_W 128
+#define SNES_M7_PLAN_H 128
+
+static int snes_render_mode7_plan_rgba(uint8_t *dst, int stride_bytes, int dst_size)
+{
+	const int w = SNES_M7_PLAN_W;
+	const int h = SNES_M7_PLAN_H;
+	const int need = w * h * 4;
+	if (!dst || stride_bytes < w * 4 || dst_size < need) {
+		return -1;
+	}
+	for (int ty = 0; ty < h; ty++) {
+		for (int tx = 0; tx < w; tx++) {
+			const int X = tx * 8 + 4;
+			const int Y = ty * 8 + 4;
+			uint8_t *d = dst + ty * stride_bytes + tx * 4;
+			uint8_t pb;
+			if (X <= 1023 && Y <= 1023 && snes_mode7_fetch_map_pixel(X, Y, &pb)) {
+				snes_mode7_byte_to_rgba(pb, tx, ty, d);
+			} else {
+				snes_put_pixel0_rgba(tx, ty, d);
+			}
+		}
+	}
+	return 0;
+}
+
 static int snes_render_bg_preview_internal(int bg, uint8_t *dst, int dst_stride_bytes, int dst_size)
 {
 	if (!dst || bg < 0 || bg > 3) {
@@ -428,7 +595,7 @@ static int snes_render_bg_preview_internal(int bg, uint8_t *dst, int dst_stride_
 	int depth_bits;
 	unsigned start_pal;
 	const int st = snes_bg_depth_for_layer(bg, &depth_bits, &start_pal);
-	if (st == -1) {
+	if (st == -1 || st == -3 || st == -4) {
 		return -1;
 	}
 
@@ -437,15 +604,6 @@ static int snes_render_bg_preview_internal(int bg, uint8_t *dst, int dst_stride_
 	const int out_h = SNES_BG_PREVIEW_MAP_H * cell;
 	const int need = out_w * out_h * 4;
 	if (dst_stride_bytes < out_w * 4 || dst_size < need) {
-		return -1;
-	}
-
-	if (st == -2) {
-		/* Mode7 BG1：占位 */
-		snes_fill_solid_rgba(dst, out_w, out_h, dst_stride_bytes, 45, 55, 90);
-		return 0;
-	}
-	if (st == -3) {
 		return -1;
 	}
 
@@ -490,10 +648,13 @@ static void snes_render_obj_cell(int slot, uint8_t *cell_dst, int cell_stride)
 	if (slot < 0 || slot >= 128) {
 		return;
 	}
-	const struct SOBJ *o = &PPU.OBJ[slot];
-	const uint16_t name = o->Name;
-	const uint8_t pal = o->Palette;
-	/* 图块号仅低 9 位；勿把调色板并进低位再 &0x3ff */
+	/* 以 OAMData 为准：与 $2104 写入一致；PPU.OBJ[] 在部分路径下可能与 RAM 中 OAM 不同步 */
+	const int oam_b = slot * 4;
+	const uint8_t b2 = PPU.OAMData[oam_b + 2];
+	const uint8_t b3 = PPU.OAMData[oam_b + 3];
+	const uint16_t name = (uint16_t)((uint16_t)b2 | (((uint16_t)(b3 & 1u)) << 8));
+	const uint8_t pal = (uint8_t)((b3 >> 1) & 7u);
+
 	const uint32_t chr9 = (uint32_t)name & 0x1ffu;
 	uint32_t vram = (uint32_t)PPU.OBJNameBase + (chr9 << 5);
 	if (name & 0x100u) {
@@ -545,6 +706,9 @@ static void audio_batch_enqueue(const int16_t *data, size_t frames)
 {
     const int bytes = (int)(frames * 2 * sizeof(int16_t));
     if (bytes <= 0 || !data) {
+        return;
+    }
+    if (g_audio_muted) {
         return;
     }
     SDL_LockAudio();
@@ -729,6 +893,20 @@ int emulator_init(void)
 }
 
 EMSCRIPTEN_KEEPALIVE
+void emulator_set_audio_muted(int muted)
+{
+	g_audio_muted = muted ? 1 : 0;
+	SDL_LockAudio();
+	sdl_audio.current_emulated_samples = 0;
+	sdl_audio.current_pos = sdl_audio.buffer;
+	if (sdl_audio.buffer) {
+		const int n = SOUND_SAMPLES_SIZE * 2 * (int)sizeof(short) * 32;
+		memset(sdl_audio.buffer, 0, (size_t)n);
+	}
+	SDL_UnlockAudio();
+}
+
+EMSCRIPTEN_KEEPALIVE
 void emulator_set_input(int port, uint16_t state)
 {
     if (port == 0) {
@@ -856,13 +1034,36 @@ int emulator_save_state(uint8_t *dst, int dst_size)
     return (int)need;
 }
 
+/* LineMatrixData 由 RenderLine 在每帧填充，不在存档里；读档后若不跑满帧，预览仍用旧矩阵或全 0。 */
+static void snes_sync_line_matrix_from_ppu_mode7(void)
+{
+	if (PPU.BGMode != 7) {
+		return;
+	}
+	for (int i = 0; i < 240; i++) {
+		struct SLineMatrixData *p = &LineMatrixData[i];
+		p->MatrixA = PPU.MatrixA;
+		p->MatrixB = PPU.MatrixB;
+		p->MatrixC = PPU.MatrixC;
+		p->MatrixD = PPU.MatrixD;
+		p->CentreX = PPU.CentreX;
+		p->CentreY = PPU.CentreY;
+		p->M7HOFS = PPU.M7HOFS;
+		p->M7VOFS = PPU.M7VOFS;
+	}
+}
+
 EMSCRIPTEN_KEEPALIVE
 int emulator_load_state(const uint8_t *src, int src_size)
 {
     if (!src || src_size <= 0 || !g_rom_loaded) {
         return -1;
     }
-    return retro_unserialize(src, (size_t)src_size) ? 0 : -1;
+    if (!retro_unserialize(src, (size_t)src_size)) {
+        return -1;
+    }
+    snes_sync_line_matrix_from_ppu_mode7();
+    return 0;
 }
 
 /* 调试用：PPU / IPPU / 关键 IO 寄存器（文本由前端展示） */
@@ -892,8 +1093,30 @@ int emulator_fill_debug_text(char *buf, int buf_size)
 		 io[0x2105], io[0x2106],
 		 io[0x2107], io[0x2108], io[0x2109], io[0x210a],
 		 io[0x210b], io[0x210c],
-		 io[0x2102], io[0x2103], io[0x212c], io[0x212d], io[0x2121],
+		 io[0x2102], io[0x2103], io[0x212c], io[0x212d], 		 io[0x2121],
 		 (unsigned)PPU.CGDATA[0], (unsigned)PPU.CGDATA[1], (unsigned)PPU.CGDATA[2], (unsigned)PPU.CGDATA[3]);
+
+	if (PPU.BGMode == 7) {
+		const size_t n = strlen(buf);
+		int line = ((int)PPU.ScreenHeight > 1) ? ((int)PPU.ScreenHeight / 2) : 112;
+		if (line < 0) {
+			line = 0;
+		}
+		if (line > 239) {
+			line = 239;
+		}
+		const struct SLineMatrixData *L = &LineMatrixData[line];
+		if (buf_size > (int)(n + 220)) {
+			snprintf(buf + n, (size_t)buf_size - n,
+				      "\nM7 $211A=%02X $2130=%02X HF=%d VF=%d R=%u\n"
+				      "L%d A=%d B=%d C=%d D=%d CX=%d CY=%d HO=%d VO=%d",
+				      io[0x211a], io[0x2130],
+				      (int)PPU.Mode7HFlip, (int)PPU.Mode7VFlip, (unsigned)PPU.Mode7Repeat,
+				      line,
+				      (int)L->MatrixA, (int)L->MatrixB, (int)L->MatrixC, (int)L->MatrixD,
+				      (int)L->CentreX, (int)L->CentreY, (int)L->M7HOFS, (int)L->M7VOFS);
+		}
+	}
 	return 0;
 }
 
@@ -977,7 +1200,7 @@ int emulator_get_snes_bg_preview_width(int bg)
 	int depth_bits;
 	unsigned start_pal;
 	const int st = snes_bg_depth_for_layer(bg, &depth_bits, &start_pal);
-	if (st == -1 || st == -3) {
+	if (st == -1 || st == -3 || st == -4) {
 		return 0;
 	}
 	(void)depth_bits;
@@ -995,7 +1218,7 @@ int emulator_get_snes_bg_preview_height(int bg)
 	int depth_bits;
 	unsigned start_pal;
 	const int st = snes_bg_depth_for_layer(bg, &depth_bits, &start_pal);
-	if (st == -1 || st == -3) {
+	if (st == -1 || st == -3 || st == -4) {
 		return 0;
 	}
 	(void)depth_bits;
@@ -1044,6 +1267,75 @@ int emulator_render_snes_obj_preview_rgba(uint8_t *dst, int dst_size)
 		return -1;
 	}
 	return snes_render_obj_preview_internal(dst, w * 4, dst_size);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_ppu_bg_mode(void)
+{
+	if (!g_rom_loaded) {
+		return -1;
+	}
+	return (int)PPU.BGMode;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_mode7_plan_width(void)
+{
+	return g_rom_loaded ? SNES_M7_PLAN_W : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_mode7_plan_height(void)
+{
+	return g_rom_loaded ? SNES_M7_PLAN_H : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_render_mode7_plan_rgba(uint8_t *dst, int dst_size)
+{
+	if (!g_rom_loaded || !dst) {
+		return -1;
+	}
+	const int w = SNES_M7_PLAN_W;
+	const int h = SNES_M7_PLAN_H;
+	const int need = w * h * 4;
+	if (dst_size < need) {
+		return -1;
+	}
+	return snes_render_mode7_plan_rgba(dst, w * 4, dst_size);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_mode7_screen_width(void)
+{
+	if (!g_rom_loaded) {
+		return 0;
+	}
+	return SNES_BG_PREVIEW_MAP_W * 8;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_mode7_screen_height(void)
+{
+	if (!g_rom_loaded) {
+		return 0;
+	}
+	return SNES_BG_PREVIEW_MAP_H * 8;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_render_mode7_screen_rgba(uint8_t *dst, int dst_size)
+{
+	if (!g_rom_loaded || !dst) {
+		return -1;
+	}
+	const int w = SNES_BG_PREVIEW_MAP_W * 8;
+	const int h = SNES_BG_PREVIEW_MAP_H * 8;
+	const int need = w * h * 4;
+	if (dst_size < need) {
+		return -1;
+	}
+	return snes_render_mode7_screen_rgba(dst, w * 4, w, h, dst_size);
 }
 
 }

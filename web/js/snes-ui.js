@@ -1,3 +1,5 @@
+const SNES_AUDIO_MUTE_LS = 'snes9x_audio_muted';
+
 class UI {
     constructor() {
         log('UI constructor called');
@@ -12,6 +14,7 @@ class UI {
         this.buildSaveSlotPanel();
         this.cacheSlotPanelElements();
         this.updateCurrentRomLabel();
+        this.setupAudioMuteControl();
         this.setupEvents();
         this.setupSaveSlotEvents();
         this.setActiveSlotIndex(0, false);
@@ -60,9 +63,32 @@ class UI {
             currentRomLabel: document.getElementById('currentRomLabel'),
             slotImportInput: document.getElementById('slotImportInput'),
             resetBtn: document.getElementById('resetBtn'),
-            pauseBtn: document.getElementById('pauseBtn')
+            pauseBtn: document.getElementById('pauseBtn'),
+            audioMuteToggle: document.getElementById('snesAudioMuteToggle')
         };
         log('UI elements cached');
+    }
+
+    setupAudioMuteControl() {
+        const el = this.elements.audioMuteToggle;
+        if (!el) return;
+        try {
+            el.checked = localStorage.getItem(SNES_AUDIO_MUTE_LS) === '1';
+        } catch (e) { /* ignore */ }
+        el.addEventListener('change', () => {
+            const on = !!el.checked;
+            try {
+                localStorage.setItem(SNES_AUDIO_MUTE_LS, on ? '1' : '0');
+            } catch (e) { /* ignore */ }
+            this.syncAudioMuteToCore();
+        });
+    }
+
+    /** 将侧栏静音勾选同步到 Wasm（emulator 就绪后调用） */
+    syncAudioMuteToCore() {
+        const el = this.elements.audioMuteToggle;
+        if (!el || typeof emulator === 'undefined' || !emulator.setAudioMuted) return;
+        emulator.setAudioMuted(!!el.checked);
     }
 
     cacheSlotPanelElements() {

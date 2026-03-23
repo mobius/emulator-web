@@ -42,7 +42,10 @@ class App {
             const success = await emulator.init();
             if (success) {
                 log('Emulator initialized successfully');
-                if (ui) ui.setStatus('就绪 - 请加载 ROM 文件');
+                if (ui) {
+                    ui.setStatus('就绪 - 请加载 ROM 文件');
+                    if (ui.syncAudioMuteToCore) ui.syncAudioMuteToCore();
+                }
             }
         }
 

@@ -18,6 +18,7 @@ class SnesEmulator {
         this._loadRom = null;
         this._runFrame = null;
         this._setInput = null;
+        this._setAudioMuted = null;
         this._getBlitWidth = null;
         this._getBlitHeight = null;
         this._copyFrameRgba = null;
@@ -38,6 +39,13 @@ class SnesEmulator {
         this._getSnesObjPreviewW = null;
         this._getSnesObjPreviewH = null;
         this._renderSnesObjPreview = null;
+        this._getPpuBgMode = null;
+        this._getM7PlanW = null;
+        this._getM7PlanH = null;
+        this._renderM7Plan = null;
+        this._getM7ScreenW = null;
+        this._getM7ScreenH = null;
+        this._renderM7Screen = null;
 
         this._rgbaPtr = 0;
         this._rgbaCap = 0;
@@ -48,6 +56,9 @@ class SnesEmulator {
         this._blitCtx = null;
         this._lastBlitW = 0;
         this._lastBlitH = 0;
+
+        /** @type {null|(() => void)} */
+        this._layoutObserverCleanup = null;
     }
 
     async init() {
@@ -63,6 +74,9 @@ class SnesEmulator {
             this._loadRom = this.module.cwrap('emulator_load_rom', 'number', ['number', 'number', 'number']);
             this._runFrame = this.module.cwrap('emulator_run_frame', null, []);
             this._setInput = this.module.cwrap('emulator_set_input', null, ['number', 'number']);
+            if (typeof this.module._emulator_set_audio_muted === 'function') {
+                this._setAudioMuted = this.module.cwrap('emulator_set_audio_muted', null, ['number']);
+            }
             this._getBlitWidth = this.module.cwrap('emulator_get_blit_width', 'number', []);
             this._getBlitHeight = this.module.cwrap('emulator_get_blit_height', 'number', []);
             this._copyFrameRgba = this.module.cwrap('emulator_copy_frame_rgba', null, ['number', 'number']);
@@ -89,6 +103,20 @@ class SnesEmulator {
                 this._getSnesObjPreviewH = this.module.cwrap('emulator_get_snes_obj_preview_height', 'number', []);
                 this._renderSnesObjPreview = this.module.cwrap('emulator_render_snes_obj_preview_rgba', 'number', ['number', 'number']);
             }
+            if (typeof this.module._emulator_render_mode7_plan_rgba === 'function') {
+                this._getPpuBgMode = this.module.cwrap('emulator_get_ppu_bg_mode', 'number', []);
+                this._getM7PlanW = this.module.cwrap('emulator_get_mode7_plan_width', 'number', []);
+                this._getM7PlanH = this.module.cwrap('emulator_get_mode7_plan_height', 'number', []);
+                this._renderM7Plan = this.module.cwrap('emulator_render_mode7_plan_rgba', 'number', ['number', 'number']);
+            }
+            if (typeof this.module._emulator_render_mode7_screen_rgba === 'function') {
+                if (!this._getPpuBgMode) {
+                    this._getPpuBgMode = this.module.cwrap('emulator_get_ppu_bg_mode', 'number', []);
+                }
+                this._getM7ScreenW = this.module.cwrap('emulator_get_mode7_screen_width', 'number', []);
+                this._getM7ScreenH = this.module.cwrap('emulator_get_mode7_screen_height', 'number', []);
+                this._renderM7Screen = this.module.cwrap('emulator_render_mode7_screen_rgba', 'number', ['number', 'number']);
+            }
 
             if (this._init() !== 0) {
                 log('[SnesEmulator] emulator_init failed');
@@ -106,9 +134,69 @@ class SnesEmulator {
     }
 
     setCanvas(canvas) {
+        if (this._layoutObserverCleanup) {
+            this._layoutObserverCleanup();
+            this._layoutObserverCleanup = null;
+        }
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
         this.ctx.imageSmoothingEnabled = false;
+        this._attachIntegerScaleLayoutObserver();
+    }
+
+    _computeGameViewAvail(bw, bh) {
+        const pad = 48;
+        const el = this.canvas && this.canvas.closest ? this.canvas.closest('.screen-container') : null;
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+        const baseW = el ? el.clientWidth : Math.min(960, vw);
+        const availW = Math.max(bw, Math.floor(baseW - pad));
+        const maxH = Math.floor(vh * 0.72);
+        let availH = Math.max(bh, maxH);
+        if (el && el.clientHeight > 120) {
+            const byC = el.clientHeight - pad;
+            if (byC > 0 && byC < availH) {
+                availH = byC;
+            }
+        }
+        return { w: Math.max(1, availW), h: Math.max(1, availH) };
+    }
+
+    _syncCanvasToIntegerGameScale(bw, bh) {
+        if (!this.canvas || bw <= 0 || bh <= 0) {
+            return 1;
+        }
+        const { w: aw, h: ah } = this._computeGameViewAvail(bw, bh);
+        const scale = Math.max(1, Math.min(Math.floor(aw / bw), Math.floor(ah / bh)));
+        const cw = bw * scale;
+        const ch = bh * scale;
+        if (this.canvas.width !== cw || this.canvas.height !== ch) {
+            this.canvas.width = cw;
+            this.canvas.height = ch;
+            this.ctx = this.canvas.getContext('2d');
+            this.ctx.imageSmoothingEnabled = false;
+        }
+        return scale;
+    }
+
+    _attachIntegerScaleLayoutObserver() {
+        const container = this.canvas && this.canvas.closest ? this.canvas.closest('.screen-container') : null;
+        if (!container || typeof ResizeObserver === 'undefined') {
+            return;
+        }
+        const scheduleRedraw = () => {
+            if (this.romLoaded && this.redrawFrame) {
+                this.redrawFrame();
+            }
+        };
+        const ro = new ResizeObserver(() => scheduleRedraw());
+        ro.observe(container);
+        const onWin = () => scheduleRedraw();
+        window.addEventListener('resize', onWin);
+        this._layoutObserverCleanup = () => {
+            ro.disconnect();
+            window.removeEventListener('resize', onWin);
+        };
     }
 
     async loadROM(arrayBuffer, fileName) {
@@ -155,6 +243,13 @@ class SnesEmulator {
         }
     }
 
+    /** @param {boolean} muted */
+    setAudioMuted(muted) {
+        if (this.wasmReady && this._setAudioMuted) {
+            this._setAudioMuted(muted ? 1 : 0);
+        }
+    }
+
     runFrame() {
         if (!this.wasmReady || !this.romLoaded || this.paused) return;
         this._runFrame();
@@ -193,14 +288,13 @@ class SnesEmulator {
         this._imageData.data.set(new Uint8Array(h8.buffer, h8.byteOffset + this._rgbaPtr, need));
         this._blitCtx.putImageData(this._imageData, 0, 0);
 
+        const scale = this._syncCanvasToIntegerGameScale(bw, bh);
         this.ctx.fillStyle = '#000';
         this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-        const scale = Math.max(1, Math.floor(Math.min(this.canvas.width / bw, this.canvas.height / bh)));
+        this.ctx.imageSmoothingEnabled = false;
         const drawW = bw * scale;
         const drawH = bh * scale;
-        const drawX = (this.canvas.width - drawW) / 2;
-        const drawY = (this.canvas.height - drawH) / 2;
-        this.ctx.drawImage(this._blitCanvas, drawX, drawY, drawW, drawH);
+        this.ctx.drawImage(this._blitCanvas, 0, 0, drawW, drawH);
     }
 
     start() {
@@ -261,6 +355,9 @@ class SnesEmulator {
     redrawFrame() {
         if (!this.wasmReady || !this.romLoaded || !this.ctx) return;
         this._renderFrame();
+        if (typeof snesDebug !== 'undefined' && snesDebug.onFrame) {
+            snesDebug.onFrame(this);
+        }
     }
 
     /**
@@ -288,6 +385,76 @@ class SnesEmulator {
     /** BG 地图条 + 精灵网格（需较新 Wasm 导出） */
     get snesLayerPreviewSupported() {
         return !!(this._renderSnesBgPreview && this._renderSnesObjPreview);
+    }
+
+    /** Mode 7 平面图导出 */
+    get snesMode7PlanSupported() {
+        return !!(this._renderM7Plan && this._getPpuBgMode);
+    }
+
+    /** Mode 7 屏幕预览（仿射重放） */
+    get snesMode7ScreenSupported() {
+        return !!(this._renderM7Screen && this._getPpuBgMode);
+    }
+
+    /** @returns {number} 当前 PPU.BGMode，未加载 ROM 时为 -1 */
+    getPpuBgMode() {
+        if (!this.wasmReady || !this.romLoaded || !this._getPpuBgMode) return -1;
+        return this._getPpuBgMode();
+    }
+
+    /** @returns {{w: number, h: number}|null} */
+    getMode7PlanSize() {
+        if (!this.wasmReady || !this.romLoaded || !this._getM7PlanW) return null;
+        const w = this._getM7PlanW();
+        const h = this._getM7PlanH();
+        if (w <= 0 || h <= 0) return null;
+        return { w, h };
+    }
+
+    /** @returns {{w: number, h: number}|null} */
+    getMode7ScreenSize() {
+        if (!this.wasmReady || !this.romLoaded || !this._getM7ScreenW) return null;
+        const w = this._getM7ScreenW();
+        const h = this._getM7ScreenH();
+        if (w <= 0 || h <= 0) return null;
+        return { w, h };
+    }
+
+    /** @param {Uint8Array} outU8 */
+    copyMode7ScreenRgba(outU8) {
+        if (!this.wasmReady || !this.romLoaded || !this._renderM7Screen || !outU8) return false;
+        const sz = this.getMode7ScreenSize();
+        if (!sz) return false;
+        const need = sz.w * sz.h * 4;
+        if (outU8.byteLength < need) return false;
+        const p = this._malloc(need);
+        if (!p) return false;
+        const ok = this._renderM7Screen(p, need) === 0;
+        if (ok && !this._wasmHeapCopyTo(p, need, outU8)) {
+            this._free(p);
+            return false;
+        }
+        this._free(p);
+        return ok;
+    }
+
+    /** @param {Uint8Array} outU8 */
+    copyMode7PlanRgba(outU8) {
+        if (!this.wasmReady || !this.romLoaded || !this._renderM7Plan || !outU8) return false;
+        const sz = this.getMode7PlanSize();
+        if (!sz) return false;
+        const need = sz.w * sz.h * 4;
+        if (outU8.byteLength < need) return false;
+        const p = this._malloc(need);
+        if (!p) return false;
+        const ok = this._renderM7Plan(p, need) === 0;
+        if (ok && !this._wasmHeapCopyTo(p, need, outU8)) {
+            this._free(p);
+            return false;
+        }
+        this._free(p);
+        return ok;
     }
 
     /**
@@ -388,7 +555,7 @@ class SnesEmulator {
     }
 
     /**
-     * 128 个精灵槽位：16×8 格，每格为首个 8×8 图块（OBJ 调色板 128+）
+     * 128 个 OAM 槽：16×8 格，从 PPU.OAMData 读字符与调色板，每格画首 8×8（OBJ 区 CGRAM 128+）
      * @param {Uint8Array} outU8 RGBA8
      */
     copySnesObjPreviewRgba(outU8) {

@@ -21,6 +21,11 @@ const snesDebug = {
     _objRgbaScratch: null,
     _bgCanvases: null,
     _objCanvas: null,
+    _m7Zone: null,
+    _m7ScreenCanvas: null,
+    _m7PlanCanvas: null,
+    _m7ScreenScratch: null,
+    _m7PlanScratch: null,
 
     init() {
         this._panel = document.getElementById('snesGfxDebugPanel');
@@ -38,6 +43,9 @@ const snesDebug = {
             document.getElementById('snesGfxBg3')
         ];
         this._objCanvas = document.getElementById('snesGfxObj');
+        this._m7Zone = document.getElementById('snesGfxM7Zone');
+        this._m7ScreenCanvas = document.getElementById('snesGfxM7ScreenCanvas');
+        this._m7PlanCanvas = document.getElementById('snesGfxM7PlanCanvas');
         if (!this._panel || !this._toggle || !this._wrap || !this._assetsBelow) {
             return;
         }
@@ -149,6 +157,7 @@ const snesDebug = {
         if (!this._bgRgbaScratch || this._bgRgbaScratch.byteLength < maxBgBytes) {
             this._bgRgbaScratch = new Uint8Array(maxBgBytes);
         }
+        const m7 = em.getPpuBgMode && em.getPpuBgMode() === 7;
         for (let bg = 0; bg < 4; bg++) {
             const cv = this._bgCanvases[bg];
             if (!cv) continue;
@@ -156,12 +165,17 @@ const snesDebug = {
             const sz = em.getSnesBgPreviewSize(bg);
             if (!sz) {
                 cv.width = 96;
-                cv.height = 28;
+                cv.height = 36;
                 ctx.fillStyle = '#16161f';
                 ctx.fillRect(0, 0, cv.width, cv.height);
                 ctx.fillStyle = '#5a5a68';
                 ctx.font = '11px ui-monospace, monospace';
-                ctx.fillText('当前模式无此层', 4, 18);
+                if (m7 && bg === 0) {
+                    ctx.fillText('Mode 7 → 上方专区', 4, 16);
+                    ctx.fillText('（非 tilemap）', 4, 30);
+                } else {
+                    ctx.fillText('当前模式无此层', 4, 18);
+                }
                 continue;
             }
             const need = sz.w * sz.h * 4;
@@ -193,6 +207,50 @@ const snesDebug = {
         octx.putImageData(new ImageData(clampedO, osz.w, osz.h), 0, 0);
     },
 
+    _drawMode7Zone(em) {
+        if (!this._m7Zone) return;
+        const mode7Active = em.romLoaded && em.getPpuBgMode && em.getPpuBgMode() === 7;
+        const supported = em.snesMode7ScreenSupported || em.snesMode7PlanSupported;
+        this._m7Zone.hidden = !(mode7Active && supported);
+        if (this._m7Zone.hidden) return;
+
+        if (this._m7ScreenCanvas && em.snesMode7ScreenSupported && em.copyMode7ScreenRgba) {
+            const ssz = em.getMode7ScreenSize();
+            if (ssz) {
+                const need = ssz.w * ssz.h * 4;
+                if (!this._m7ScreenScratch || this._m7ScreenScratch.byteLength < need) {
+                    this._m7ScreenScratch = new Uint8Array(need);
+                }
+                const ctx = this._m7ScreenCanvas.getContext('2d');
+                if (em.copyMode7ScreenRgba(this._m7ScreenScratch)) {
+                    this._m7ScreenCanvas.width = ssz.w;
+                    this._m7ScreenCanvas.height = ssz.h;
+                    const clamped = new Uint8ClampedArray(need);
+                    clamped.set(this._m7ScreenScratch.subarray(0, need));
+                    ctx.putImageData(new ImageData(clamped, ssz.w, ssz.h), 0, 0);
+                }
+            }
+        }
+
+        if (this._m7PlanCanvas && em.snesMode7PlanSupported && em.copyMode7PlanRgba) {
+            const psz = em.getMode7PlanSize();
+            if (psz) {
+                const need = psz.w * psz.h * 4;
+                if (!this._m7PlanScratch || this._m7PlanScratch.byteLength < need) {
+                    this._m7PlanScratch = new Uint8Array(need);
+                }
+                if (em.copyMode7PlanRgba(this._m7PlanScratch)) {
+                    const ctx = this._m7PlanCanvas.getContext('2d');
+                    this._m7PlanCanvas.width = psz.w;
+                    this._m7PlanCanvas.height = psz.h;
+                    const clamped = new Uint8ClampedArray(need);
+                    clamped.set(this._m7PlanScratch.subarray(0, need));
+                    ctx.putImageData(new ImageData(clamped, psz.w, psz.h), 0, 0);
+                }
+            }
+        }
+    },
+
     _updateAssetsNote(em) {
         if (!this._assetsNote) return;
         if (!em.snesGfxAssetsSupported) {
@@ -204,8 +262,11 @@ const snesDebug = {
         if (!em.snesLayerPreviewSupported) {
             extra = ' BG/精灵条需重新链接 Wasm（Makefile.snes.emscripten 已增加 BG/OBJ 导出）。';
         }
+        if (!em.snesMode7PlanSupported && !em.snesMode7ScreenSupported) {
+            extra += ' Mode 7 专区需最新 Wasm（emulator_render_mode7_screen_rgba / plan 等）。';
+        }
         this._assetsNote.textContent =
-            `图集：VRAM 按 4bpp 解码前 ${this.ATLAS_TILES} 块（每块 32 字节），每行 ${this.ATLAS_COLS} 块；调色板行 0–7 对应 BG 的 16 色行。索引 0 为棋盘格。8bpp/直接色/Mode7 等以调试近似为准。${extra}`;
+            `图集：VRAM 按 4bpp 解码前 ${this.ATLAS_TILES} 块（每块 32 字节），每行 ${this.ATLAS_COLS} 块；调色板行 0–7 对应 BG 的 16 色行。索引 0 为棋盘格。Mode 7 时仿射层单独显示在上方专区（屏幕 256×224 + 平面图）；直接色看 $2130 bit0。${extra}`;
     },
 
     onFrame(em) {
@@ -231,6 +292,7 @@ const snesDebug = {
         this._drawPalette(em);
         this._drawAtlas(em);
         this._drawBgAndObjPreviews(em);
+        this._drawMode7Zone(em);
         this._updateAssetsNote(em);
     }
 };

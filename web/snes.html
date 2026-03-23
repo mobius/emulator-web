@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SNES (Snes9x) WebAssembly</title>
-    <link rel="stylesheet" href="css/style.css?v=32">
+    <link rel="stylesheet" href="css/style.css?v=34">
 </head>
 <body>
     <div class="app-container">
@@ -39,7 +39,21 @@
                             </select>
                         </label>
                     </div>
-                    <p class="gfx-debug-assets-caption">BG 地图预览（32×28 图块，左上角、无卷轴/Offset；Mode7 仅 BG1 占位；Mode5/6 高分辨率为近似解码）</p>
+                    <div id="snesGfxM7Zone" class="snes-gfx-m7-zone" hidden>
+                        <h4 class="snes-gfx-m7-heading">Mode 7</h4>
+                        <p class="gfx-debug-assets-caption">仿射层（原 BG1）：屏幕预览按行使用 LineMatrixData（含 HDMA）；平面图为 128×128 字符格中心采样，无矩阵。不含 BG Mosaic。</p>
+                        <div class="snes-gfx-m7-dual" aria-label="Mode 7 屏幕与平面图">
+                            <div class="gfx-layer-cell snes-gfx-m7-cell">
+                                <span class="gfx-layer-label">屏幕预览</span>
+                                <canvas id="snesGfxM7ScreenCanvas" class="gfx-layer-canvas" width="1" height="1" aria-label="Mode7 屏幕"></canvas>
+                            </div>
+                            <div class="gfx-layer-cell snes-gfx-m7-cell">
+                                <span class="gfx-layer-label">平面图</span>
+                                <canvas id="snesGfxM7PlanCanvas" class="gfx-layer-canvas snes-gfx-m7-plan-canvas" width="1" height="1" aria-label="Mode7 平面图"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="gfx-debug-assets-caption">BG 地图预览（32×28 图块，左上角、无卷轴/Offset；Mode 7 时 BG1 在上方专区；Mode5/6 高分辨率为近似解码）</p>
                     <div class="gfx-layer-strip-wrap snes-gfx-layer-strip" aria-label="SNES BG 与精灵">
                         <div class="gfx-layer-cell">
                             <span class="gfx-layer-label">BG1</span>
@@ -58,8 +72,8 @@
                             <canvas id="snesGfxBg3" class="gfx-layer-canvas" width="1" height="1" data-snes-bg="3"></canvas>
                         </div>
                         <div class="gfx-layer-cell snes-gfx-layer-cell--obj">
-                            <span class="gfx-layer-label">精灵 128 槽（16×8，每格首块 8×8 + OBJ 调色板）</span>
-                            <canvas id="snesGfxObj" class="gfx-layer-canvas" width="1" height="1" aria-label="OAM 预览"></canvas>
+                            <span class="gfx-layer-label">OAM 图块（128 槽 × 首字符 8×8；非 MD 式「整屏精灵层」合成）</span>
+                            <canvas id="snesGfxObj" class="gfx-layer-canvas" width="1" height="1" aria-label="OAM 图块预览"></canvas>
                         </div>
                     </div>
                     <p class="gfx-debug-assets-caption">CGRAM（256 色，16×16）</p>
@@ -92,6 +106,7 @@
                         <button class="btn btn-secondary" id="resetBtn">重置</button>
                         <button class="btn btn-secondary" id="pauseBtn">暂停</button>
                     </div>
+                    <label class="snes-audio-mute-label"><input type="checkbox" id="snesAudioMuteToggle"> 静音</label>
                 </div>
 
                 <div class="section">
@@ -109,7 +124,7 @@
 
                 <div class="section section-gfx-debug">
                     <h3>图形调试</h3>
-                    <label class="gfx-debug-toggle"><input type="checkbox" id="snesGfxDebugToggle"> 显示 PPU / IO / BG 地图 / 精灵 / CGRAM / VRAM 图集（资源在主画面下）</label>
+                    <label class="gfx-debug-toggle"><input type="checkbox" id="snesGfxDebugToggle"> 显示 PPU / IO / Mode 7 专区 / BG 地图 / 精灵 / CGRAM / VRAM 图集（资源在主画面下）</label>
                     <div id="snesGfxDebugWrap" class="gfx-debug-wrap" hidden>
                         <p class="gfx-debug-sidebar-hint">调色板与 VRAM 图集在主游戏画面下方显示。</p>
                         <pre id="snesGfxDebugPanel" class="gfx-debug-panel"></pre>
@@ -190,12 +205,12 @@
         log('Page loaded (SNES)');
     </script>
 
-    <script src="js/snes.js?v=3"></script>
-    <script src="js/snes-emulator.js?v=5"></script>
-    <script src="js/snes-debug.js?v=5"></script>
+    <script src="js/snes.js?v=8"></script>
+    <script src="js/snes-emulator.js?v=11"></script>
+    <script src="js/snes-debug.js?v=10"></script>
     <script src="js/snes-saveSlots.js?v=1"></script>
     <script src="js/snes-controller.js?v=1"></script>
-    <script src="js/snes-ui.js?v=3"></script>
-    <script src="js/snes-app.js?v=2"></script>
+    <script src="js/snes-ui.js?v=4"></script>
+    <script src="js/snes-app.js?v=3"></script>
 </body>
 </html>

@@ -69,6 +69,9 @@ class Emulator {
         this._renderPatternAtlasRgba = null;
         this._atlasScratchPtr = 0;
         this._atlasScratchCap = 0;
+
+        /** @type {null|(() => void)} */
+        this._layoutObserverCleanup = null;
     }
 
     async init() {
@@ -166,10 +169,81 @@ class Emulator {
     }
 
     setCanvas(canvas) {
+        if (this._layoutObserverCleanup) {
+            this._layoutObserverCleanup();
+            this._layoutObserverCleanup = null;
+        }
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
         this.ctx.imageSmoothingEnabled = false;
+        this._attachIntegerScaleLayoutObserver();
         log('[Emulator] Canvas set (' + canvas.width + 'x' + canvas.height + ')');
+    }
+
+    /**
+     * 主游戏区可用像素（用于整数倍缩放，避免 CSS 二次拉伸）
+     * @param {number} bw
+     * @param {number} bh
+     */
+    _computeGameViewAvail(bw, bh) {
+        const pad = 48;
+        const el = this.canvas && this.canvas.closest ? this.canvas.closest('.screen-container') : null;
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+        const baseW = el ? el.clientWidth : Math.min(960, vw);
+        const availW = Math.max(bw, Math.floor(baseW - pad));
+        const maxH = Math.floor(vh * 0.72);
+        let availH = Math.max(bh, maxH);
+        if (el && el.clientHeight > 120) {
+            const byC = el.clientHeight - pad;
+            if (byC > 0 && byC < availH) {
+                availH = byC;
+            }
+        }
+        return { w: Math.max(1, availW), h: Math.max(1, availH) };
+    }
+
+    /**
+     * 将 #screen 画布 backing store 设为 bw×scale，使 1 个游戏像素对应 scale 个物理像素，无小数缩放。
+     * @param {number} bw
+     * @param {number} bh
+     * @returns {number} scale
+     */
+    _syncCanvasToIntegerGameScale(bw, bh) {
+        if (!this.canvas || bw <= 0 || bh <= 0) {
+            return 1;
+        }
+        const { w: aw, h: ah } = this._computeGameViewAvail(bw, bh);
+        const scale = Math.max(1, Math.min(Math.floor(aw / bw), Math.floor(ah / bh)));
+        const cw = bw * scale;
+        const ch = bh * scale;
+        if (this.canvas.width !== cw || this.canvas.height !== ch) {
+            this.canvas.width = cw;
+            this.canvas.height = ch;
+            this.ctx = this.canvas.getContext('2d');
+            this.ctx.imageSmoothingEnabled = false;
+        }
+        return scale;
+    }
+
+    _attachIntegerScaleLayoutObserver() {
+        const container = this.canvas && this.canvas.closest ? this.canvas.closest('.screen-container') : null;
+        if (!container || typeof ResizeObserver === 'undefined') {
+            return;
+        }
+        const scheduleRedraw = () => {
+            if (this.romLoaded && this.redrawFrame) {
+                this.redrawFrame();
+            }
+        };
+        const ro = new ResizeObserver(() => scheduleRedraw());
+        ro.observe(container);
+        const onWin = () => scheduleRedraw();
+        window.addEventListener('resize', onWin);
+        this._layoutObserverCleanup = () => {
+            ro.disconnect();
+            window.removeEventListener('resize', onWin);
+        };
     }
 
     async loadROM(arrayBuffer, fileName) {
@@ -300,16 +374,14 @@ class Emulator {
         );
         this._blitCtx.putImageData(this._imageData, 0, 0);
 
+        const scale = this._syncCanvasToIntegerGameScale(bw, bh);
         this.ctx.fillStyle = '#000';
         this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
         this.ctx.imageSmoothingEnabled = false;
 
-        const scale = Math.max(1, Math.floor(Math.min(this.canvas.width / bw, this.canvas.height / bh)));
         const drawW = bw * scale;
         const drawH = bh * scale;
-        const drawX = (this.canvas.width - drawW) / 2;
-        const drawY = (this.canvas.height - drawH) / 2;
-        this.ctx.drawImage(this._blitCanvas, drawX, drawY, drawW, drawH);
+        this.ctx.drawImage(this._blitCanvas, 0, 0, drawW, drawH);
     }
 
     start() {
