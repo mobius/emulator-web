@@ -276,6 +276,134 @@ void emulator_copy_frame_rgba(uint8_t *dst, int dst_stride_bytes) {
     }
 }
 
+/* --- Graphics debug (VDP / viewport) for Web UI -------------------------------- */
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_system_hw(void) {
+    if (!emulator_initialized) {
+        return -1;
+    }
+    return (int)system_hw;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_reg(int index) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    if (index < 0 || index >= 0x20) {
+        return -1;
+    }
+    return (int)reg[index];
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_status(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)status;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_h_counter(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)h_counter;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_v_counter(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)v_counter;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_lines_per_frame(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)lines_per_frame;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_interlaced(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)interlaced;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_pal_video(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)vdp_pal;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_ntab(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)ntab;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_ntbb(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)ntbb;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_ntwb(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)ntwb;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_satb(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)satb;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_hscb(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)hscb;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_vdp_max_sprite_pixels(void) {
+    if (!emulator_initialized || !rom_loaded) {
+        return -1;
+    }
+    return (int)max_sprite_pixels;
+}
+
+#ifdef EMSCRIPTEN_GFX_LAYERS
+#include "gfx_layers.h"
+
+EMSCRIPTEN_KEEPALIVE
+void emulator_copy_gfx_layer_rgba(int layer, uint8 *dst, int stride_bytes) {
+    if (!emulator_initialized || !rom_loaded || !dst || stride_bytes < 8) {
+        return;
+    }
+    emscripten_gfx_copy_layer_rgba(layer, dst, stride_bytes);
+}
+#endif
+
 /* Save state */
 EMSCRIPTEN_KEEPALIVE
 int emulator_save_state(uint8_t *buffer, int *size) {

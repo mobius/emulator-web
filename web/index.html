@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sega Mega Drive Emulator</title>
-    <link rel="stylesheet" href="css/style.css?v=21">
+    <link rel="stylesheet" href="css/style.css?v=25">
 </head>
 <body>
     <div class="app-container">
@@ -15,10 +15,20 @@
 
         <main class="main">
             <div class="screen-container">
-                <canvas id="screen" width="640" height="480" tabindex="0" title="点击画布后可用键盘控制"></canvas>
-                <div class="drop-overlay" id="dropOverlay">
-                    <div class="drop-text">拖拽 ROM 文件到这里</div>
+                <div class="screen-main">
+                    <canvas id="screen" width="640" height="480" tabindex="0" title="点击画布后可用键盘控制"></canvas>
+                    <div class="drop-overlay" id="dropOverlay">
+                        <div class="drop-text">拖拽 ROM 文件到这里</div>
+                    </div>
                 </div>
+                <label class="gfx-layer-strip-toggle"><input type="checkbox" id="gfxLayerStripToggle"> 主画面下显示分层（B / A+窗 / 背景 / 精灵）</label>
+                <div id="gfxLayerStripWrap" class="gfx-layer-strip-wrap" hidden>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">Plane B</span><canvas class="gfx-layer-canvas" data-layer="0" width="1" height="1"></canvas></div>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">A + Window</span><canvas class="gfx-layer-canvas" data-layer="1" width="1" height="1"></canvas></div>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">背景合并</span><canvas class="gfx-layer-canvas" data-layer="2" width="1" height="1"></canvas></div>
+                    <div class="gfx-layer-cell"><span class="gfx-layer-label">精灵</span><canvas class="gfx-layer-canvas" data-layer="3" width="1" height="1"></canvas></div>
+                </div>
+                <p id="gfxLayerNote" class="gfx-layer-note" hidden>MD Mode5：B 与 A+窗 在 SMS/其他模式下可能为黑；单层里 VDP 透明像素（0x40）显示为棋盘格。精灵层为与合并背景的差分，无精灵处为全透明。点击某一格放大预览，再点该格或按 Esc 还原。</p>
             </div>
 
             <div class="controls-panel">
@@ -68,6 +78,12 @@
                             <span class="key-desc">Start</span>
                         </div>
                     </div>
+                </div>
+
+                <div class="section section-gfx-debug">
+                    <h3>图形调试</h3>
+                    <label class="gfx-debug-toggle"><input type="checkbox" id="gfxDebugToggle"> 显示 VDP / 视口</label>
+                    <pre id="gfxDebugPanel" class="gfx-debug-panel" style="display: none;"></pre>
                 </div>
 
                 <div class="section">
@@ -153,11 +169,13 @@
         log('Page loaded');
     </script>
 
-    <script src="js/genesis.js?v=14"></script>
-    <script src="js/emulator.js?v=14"></script>
-    <script src="js/saveSlots.js?v=21"></script>
+    <script src="js/genesis.js?v=26"></script>
+    <script src="js/emulator.js?v=23"></script>
+    <script src="js/gfxDebug.js?v=23"></script>
+    <script src="js/gfxLayerStrip.js?v=25"></script>
+    <script src="js/saveSlots.js?v=23"></script>
     <script src="js/controller.js"></script>
-    <script src="js/ui.js?v=21"></script>
-    <script src="js/app.js?v=21"></script>
+    <script src="js/ui.js?v=23"></script>
+    <script src="js/app.js?v=23"></script>
 </body>
 </html>

@@ -44,6 +44,10 @@
 #include "md_ntsc.h"
 #include "sms_ntsc.h"
 
+#ifdef EMSCRIPTEN_GFX_LAYERS
+#include "../sdl/emscripten/gfx_layers.h"
+#endif
+
 #ifndef HAVE_NO_SPRITE_LIMIT
 #define MAX_SPRITES_PER_LINE 20
 #define TMS_MAX_SPRITES_PER_LINE 4
@@ -1676,6 +1680,9 @@ void render_bg_m5(int line)
   }
 
   /* Merge background layers */
+#ifdef EMSCRIPTEN_GFX_LAYERS
+  emscripten_gfx_layers_capture_row_ab(line, &linebuf[0][0x20], &linebuf[1][0x20], bitmap.viewport.w);
+#endif
   merge(&linebuf[1][0x20], &linebuf[0][0x20], &linebuf[0][0x20], lut[(reg[12] & 0x08) >> 2], bitmap.viewport.w);
 }
 
@@ -1866,6 +1873,9 @@ void render_bg_m5_vs(int line)
   }
 
   /* Merge background layers */
+#ifdef EMSCRIPTEN_GFX_LAYERS
+  emscripten_gfx_layers_capture_row_ab(line, &linebuf[0][0x20], &linebuf[1][0x20], bitmap.viewport.w);
+#endif
   merge(&linebuf[1][0x20], &linebuf[0][0x20], &linebuf[0][0x20], lut[(reg[12] & 0x08) >> 2], bitmap.viewport.w);
 }
 
@@ -2155,6 +2165,9 @@ void render_bg_m5_vs_enhanced(int line)
   }
 
   /* Merge background layers */
+#ifdef EMSCRIPTEN_GFX_LAYERS
+  emscripten_gfx_layers_capture_row_ab(line, &linebuf[0][0x20], &linebuf[1][0x20], bitmap.viewport.w);
+#endif
   merge(&linebuf[1][0x20], &linebuf[0][0x20], &linebuf[0][0x20], lut[(reg[12] & 0x08) >> 2], bitmap.viewport.w);
 }
 
@@ -2310,6 +2323,9 @@ void render_bg_m5_im2(int line)
   }
 
   /* Merge background layers */
+#ifdef EMSCRIPTEN_GFX_LAYERS
+  emscripten_gfx_layers_capture_row_ab(line, &linebuf[0][0x20], &linebuf[1][0x20], bitmap.viewport.w);
+#endif
   merge(&linebuf[1][0x20], &linebuf[0][0x20], &linebuf[0][0x20], lut[(reg[12] & 0x08) >> 2], bitmap.viewport.w);
 }
 
@@ -2503,6 +2519,9 @@ void render_bg_m5_im2_vs(int line)
   }
 
   /* Merge background layers */
+#ifdef EMSCRIPTEN_GFX_LAYERS
+  emscripten_gfx_layers_capture_row_ab(line, &linebuf[0][0x20], &linebuf[1][0x20], bitmap.viewport.w);
+#endif
   merge(&linebuf[1][0x20], &linebuf[0][0x20], &linebuf[0][0x20], lut[(reg[12] & 0x08) >> 2], bitmap.viewport.w);
 }
 
@@ -4869,8 +4888,16 @@ void render_line(int line)
     /* Render BG layer(s) */
     render_bg(line);
 
+#ifdef EMSCRIPTEN_GFX_LAYERS
+    emscripten_gfx_layers_capture_bg_merged(line, &linebuf[0][0x20], bitmap.viewport.w);
+#endif
+
     /* Render sprite layer */
     render_obj(line & 1);
+
+#ifdef EMSCRIPTEN_GFX_LAYERS
+    emscripten_gfx_layers_capture_after_sprites(line, &linebuf[0][0x20], bitmap.viewport.w);
+#endif
 
     /* Left-most column blanking */
     if (reg[0] & 0x20)
@@ -4981,3 +5008,60 @@ void remap_line(int line)
  #endif
   }
 }
+
+#ifdef EMSCRIPTEN_GFX_LAYERS
+/* t40_mode: 0=0x40 走调色表, 1=全透明, 2=8px 棋盘格（模拟透明） */
+void emscripten_vdp_index_line_to_rgba(const uint8 *src, uint8 *dst, int w, int line_y, int t40_mode)
+{
+  int i;
+  for (i = 0; i < w; i++) {
+    uint8 idx = src[i];
+    if (idx == 0x40 && t40_mode != 0) {
+      if (t40_mode == 1) {
+        dst[0] = dst[1] = dst[2] = dst[3] = 0;
+      } else {
+        /* 8×8 棋盘，与常见图像软件透明底一致 */
+        int cell = ((i >> 3) ^ (line_y >> 3)) & 1;
+        if (cell) {
+          dst[0] = dst[1] = dst[2] = 0xDC;
+        } else {
+          dst[0] = dst[1] = dst[2] = 0xB4;
+        }
+        dst[3] = 255;
+      }
+      dst += 4;
+      continue;
+    }
+    {
+      PIXEL_OUT_T p = pixel[idx];
+#if defined(USE_16BPP_RENDERING)
+      {
+        uint16 p16 = (uint16)p;
+        unsigned r = ((p16 >> 11) & 0x1F) * 255 / 31;
+        unsigned g = ((p16 >> 5) & 0x3F) * 255 / 63;
+        unsigned b = (p16 & 0x1F) * 255 / 31;
+        dst[0] = (uint8_t)r;
+        dst[1] = (uint8_t)g;
+        dst[2] = (uint8_t)b;
+        dst[3] = 255;
+      }
+#elif defined(USE_15BPP_RENDERING)
+      {
+        uint16 p16 = (uint16)p;
+        unsigned r = ((p16 >> 10) & 0x1F) * 255 / 31;
+        unsigned g = ((p16 >> 5) & 0x1F) * 255 / 31;
+        unsigned b = (p16 & 0x1F) * 255 / 31;
+        dst[0] = (uint8_t)r;
+        dst[1] = (uint8_t)g;
+        dst[2] = (uint8_t)b;
+        dst[3] = 255;
+      }
+#else
+      dst[0] = dst[1] = dst[2] = 0;
+      dst[3] = 255;
+#endif
+    }
+    dst += 4;
+  }
+}
+#endif /* EMSCRIPTEN_GFX_LAYERS */

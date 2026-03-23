@@ -42,6 +42,25 @@ class Emulator {
         this._blitCtx = null;
         this._rgbaPtr = 0;
         this._rgbaCap = 0;
+
+        this._gfxSupported = false;
+        this._getSystemHw = null;
+        this._getVdpReg = null;
+        this._getVdpStatus = null;
+        this._getVdpHCounter = null;
+        this._getVdpVCounter = null;
+        this._getVdpLinesPerFrame = null;
+        this._getVdpInterlaced = null;
+        this._getVdpPalVideo = null;
+        this._getVdpNtab = null;
+        this._getVdpNtbb = null;
+        this._getVdpNtwb = null;
+        this._getVdpSatb = null;
+        this._getVdpHscb = null;
+        this._getVdpMaxSpritePixels = null;
+        this._copyGfxLayerRgba = null;
+        this._layerBufPtr = 0;
+        this._layerBufCap = 0;
     }
 
     async init() {
@@ -80,6 +99,30 @@ class Emulator {
             this._reset = this.module.cwrap('emulator_reset', null, []);
             this._malloc = this.module._malloc;
             this._free = this.module._free;
+
+            if (typeof this.module._emulator_get_vdp_reg === 'function') {
+                this._gfxSupported = true;
+                this._getSystemHw = this.module.cwrap('emulator_get_system_hw', 'number', []);
+                this._getVdpReg = this.module.cwrap('emulator_get_vdp_reg', 'number', ['number']);
+                this._getVdpStatus = this.module.cwrap('emulator_get_vdp_status', 'number', []);
+                this._getVdpHCounter = this.module.cwrap('emulator_get_vdp_h_counter', 'number', []);
+                this._getVdpVCounter = this.module.cwrap('emulator_get_vdp_v_counter', 'number', []);
+                this._getVdpLinesPerFrame = this.module.cwrap('emulator_get_vdp_lines_per_frame', 'number', []);
+                this._getVdpInterlaced = this.module.cwrap('emulator_get_vdp_interlaced', 'number', []);
+                this._getVdpPalVideo = this.module.cwrap('emulator_get_vdp_pal_video', 'number', []);
+                this._getVdpNtab = this.module.cwrap('emulator_get_vdp_ntab', 'number', []);
+                this._getVdpNtbb = this.module.cwrap('emulator_get_vdp_ntbb', 'number', []);
+                this._getVdpNtwb = this.module.cwrap('emulator_get_vdp_ntwb', 'number', []);
+                this._getVdpSatb = this.module.cwrap('emulator_get_vdp_satb', 'number', []);
+                this._getVdpHscb = this.module.cwrap('emulator_get_vdp_hscb', 'number', []);
+                this._getVdpMaxSpritePixels = this.module.cwrap('emulator_get_vdp_max_sprite_pixels', 'number', []);
+                log('[Emulator] Graphics debug exports OK');
+            }
+
+            if (typeof this.module._emulator_copy_gfx_layer_rgba === 'function') {
+                this._copyGfxLayerRgba = this.module.cwrap('emulator_copy_gfx_layer_rgba', null, ['number', 'number', 'number']);
+                log('[Emulator] Layer RGBA export OK');
+            }
 
             // Call emulator_init()
             const result = this._init();
@@ -180,6 +223,12 @@ class Emulator {
         this._runFrame();
         this._renderFrame();
         this.frameCount++;
+        if (typeof gfxDebug !== 'undefined' && gfxDebug.isEnabled()) {
+            gfxDebug.onFrame(this);
+        }
+        if (typeof gfxLayerStrip !== 'undefined' && gfxLayerStrip.isEnabled()) {
+            gfxLayerStrip.onFrame(this);
+        }
     }
 
     _renderFrame() {
@@ -329,6 +378,76 @@ class Emulator {
     redrawFrame() {
         if (!this.wasmReady || !this.romLoaded || !this.ctx) return;
         this._renderFrame();
+    }
+
+    /**
+     * 图形调试快照（需新编译的 Wasm 导出 VDP 符号）
+     * @returns {object|null}
+     */
+    getGraphicsDebugInfo() {
+        if (!this.wasmReady || !this.romLoaded || !this._gfxSupported) {
+            return null;
+        }
+        const reg = [];
+        for (let i = 0; i < 32; i++) {
+            const v = this._getVdpReg(i);
+            reg.push(v < 0 ? 0 : (v & 0xff));
+        }
+        const u16n = (x) => (x < 0 ? 0 : (x & 0xffff));
+        return {
+            systemHw: this._getSystemHw(),
+            frameCount: this.frameCount,
+            blitW: this._getBlitWidth() | 0,
+            blitH: this._getBlitHeight() | 0,
+            vpW: this._getViewportWidth() | 0,
+            vpH: this._getViewportHeight() | 0,
+            vpX: this._getViewportX() | 0,
+            vpY: this._getViewportY() | 0,
+            pitch: this._getPitch() | 0,
+            vdpStatus: u16n(this._getVdpStatus()),
+            hCounter: this._getVdpHCounter(),
+            vCounter: this._getVdpVCounter(),
+            linesPerFrame: this._getVdpLinesPerFrame(),
+            interlaced: this._getVdpInterlaced(),
+            palVideo: this._getVdpPalVideo(),
+            ntab: u16n(this._getVdpNtab()),
+            ntbb: u16n(this._getVdpNtbb()),
+            ntwb: u16n(this._getVdpNtwb()),
+            satb: u16n(this._getVdpSatb()),
+            hscb: u16n(this._getVdpHscb()),
+            maxSpritePixels: u16n(this._getVdpMaxSpritePixels()),
+            regs: reg
+        };
+    }
+
+    /**
+     * 将调试层（0=B 1=A+窗 2=合并背景 3=精灵差分）写入已有 Uint8Array（RGBA，w×h×4）
+     */
+    copyGfxLayerToRgbaBuffer(layer, outBytes) {
+        if (!this.wasmReady || !this.romLoaded || !this._copyGfxLayerRgba) {
+            return false;
+        }
+        const w = this._getViewportWidth() | 0;
+        const h = this._getViewportHeight() | 0;
+        const need = w * h * 4;
+        if (w < 1 || h < 1 || outBytes.byteLength < need) {
+            return false;
+        }
+        if (!this._layerBufPtr || this._layerBufCap < need) {
+            if (this._layerBufPtr) {
+                this._free(this._layerBufPtr);
+            }
+            this._layerBufPtr = this._malloc(need);
+            this._layerBufCap = this._layerBufPtr ? need : 0;
+        }
+        if (!this._layerBufPtr) {
+            return false;
+        }
+        this._copyGfxLayerRgba(layer, this._layerBufPtr, w * 4);
+        outBytes.set(
+            new Uint8Array(this.module.HEAPU8.buffer, this.module.HEAPU8.byteOffset + this._layerBufPtr, need)
+        );
+        return true;
     }
 }
 
