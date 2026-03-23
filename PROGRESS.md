@@ -2,7 +2,7 @@
 
 ## 状态概要
 
-**最后更新**: 2026-03-23（**SNES Mode7 调试完善 + UI 调整**：Mode7 调试从 BG 条带中拆分为独立专区（屏幕预览 + 平面图），并新增控制区静音开关（`emulator_set_audio_muted`）。修复读档直达 Mode7 时预览失效：`redrawFrame` 触发调试刷新、`emulator_load_state` 后同步 `LineMatrixData`、Mode7 取图逻辑对齐 `tileimpl.h`（`!Mode7Repeat` 下使用 10-bit 环绕坐标）。此外主窗口改为整数缩放（由 JS 动态设置 canvas 像素尺寸，避免 CSS 二次拉伸）。）  
+**最后更新**: 2026-03-23（**SNES Mode7/OBJ 调试收敛**：Mode7 读档直达场景已稳定（`load_state` 后同步 `LineMatrixData`，Mode7 取图与 `tileimpl.h` 对齐）；新增 **OBJ 整屏层** 调试导出（透明背景），并修复与主画面对齐及精灵内部拼块错位（按 `OBJSizeSelect`、`Name`、`H/VFlip`、每行 `BaseTile/TileX/TileLine` 规则绘制）。调试布局调整为 **第一排 BG1~BG4**、**第二排 OBJ 整屏 + OAM 图块**，便于并排观察雪花等粒子层。）  
 **当前阶段**: P1 — 音频/画面/输入已稳，存档与侧栏体验已落地，可继续做多游戏与性能验证  
 **用户确认**: ✅ **声音**；✅ **画面**；✅ **键盘**；✅ **8 槽存档 + 导出/导入**（侧栏交互与密度已按反馈多轮调整）。
 
@@ -57,6 +57,8 @@
 - **样式**：`style.css` 中 `.current-rom-line`、`.snes-gfx-layer-strip`；全站 `style.css` 与 `snes.html` 脚本 `?v=` 随迭代递增（编写时约 **v=32** / **snes-emulator & snes-debug v=5**）。
 - **Mode7 专区与读档稳定性（2026-03-23）**：`host.cpp` 导出 `emulator_get_mode7_screen_width/height` 与 `emulator_render_mode7_screen_rgba`，前端在 `web/snes.html` 增加独立 Mode7 区块，仅在 `PPU.BGMode==7` 时显示。读档后为避免 `LineMatrixData` 未刷新导致棋盘格：在 `emulator_load_state` 成功后用当前 PPU 的 Mode7 寄存器同步填充 `LineMatrixData[240]`；`snes_mode7_fetch_map_pixel` 在 `!PPU.Mode7Repeat` 时改为 10-bit 环绕取图（与 `tileimpl.h` 一致）。
 - **静音与整数缩放（2026-03-23）**：新增 `emulator_set_audio_muted` 并接入 `snes-ui.js` 勾选项（本地持久化键 `snes9x_audio_muted`）。`emulator.js` 与 `snes-emulator.js` 改为按可用区域计算整数倍并动态设置 canvas `width/height`，`#screen` 去除固定 CSS 拉伸参数，避免非整数缩放造成糊边。
+- **OBJ 整屏层调试（2026-03-23）**：`host.cpp` 新增 `emulator_get_snes_obj_layer_width/height` 与 `emulator_render_snes_obj_layer_rgba`（透明背景）；`snes-emulator.js` 新增 `snesObjLayerSupported` / `getSnesObjLayerSize` / `copySnesObjLayerRgba`；`snes-debug.js` 每帧绘制 OBJ 整屏层画布。对齐修复分两步：先统一到 `blit` 坐标系（`g_fb_w/g_fb_h` + 渲染区偏移），后按 `gfx.cpp::DrawOBJS` 规则重建精灵拼块（尺寸表、翻转、TileX 递进、逐线 `BaseTile`），解决“整体位置对但每块错位”的问题。
+- **调试布局（2026-03-23）**：`snes.html` / `style.css` 将 SNES 图层条调整为固定两排：第一排 BG1~BG4，第二排 OBJ 整屏层 + OAM 图块；CGRAM 保持单独区域。Mode7 专区仍仅在 `BGMode==7` 时显示。
 
 ### 4. 前端
 

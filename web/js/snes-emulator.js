@@ -39,6 +39,9 @@ class SnesEmulator {
         this._getSnesObjPreviewW = null;
         this._getSnesObjPreviewH = null;
         this._renderSnesObjPreview = null;
+        this._getSnesObjLayerW = null;
+        this._getSnesObjLayerH = null;
+        this._renderSnesObjLayer = null;
         this._getPpuBgMode = null;
         this._getM7PlanW = null;
         this._getM7PlanH = null;
@@ -102,6 +105,11 @@ class SnesEmulator {
                 this._getSnesObjPreviewW = this.module.cwrap('emulator_get_snes_obj_preview_width', 'number', []);
                 this._getSnesObjPreviewH = this.module.cwrap('emulator_get_snes_obj_preview_height', 'number', []);
                 this._renderSnesObjPreview = this.module.cwrap('emulator_render_snes_obj_preview_rgba', 'number', ['number', 'number']);
+                if (typeof this.module._emulator_render_snes_obj_layer_rgba === 'function') {
+                    this._getSnesObjLayerW = this.module.cwrap('emulator_get_snes_obj_layer_width', 'number', []);
+                    this._getSnesObjLayerH = this.module.cwrap('emulator_get_snes_obj_layer_height', 'number', []);
+                    this._renderSnesObjLayer = this.module.cwrap('emulator_render_snes_obj_layer_rgba', 'number', ['number', 'number']);
+                }
             }
             if (typeof this.module._emulator_render_mode7_plan_rgba === 'function') {
                 this._getPpuBgMode = this.module.cwrap('emulator_get_ppu_bg_mode', 'number', []);
@@ -387,6 +395,11 @@ class SnesEmulator {
         return !!(this._renderSnesBgPreview && this._renderSnesObjPreview);
     }
 
+    /** OBJ 层（整屏，透明背景） */
+    get snesObjLayerSupported() {
+        return !!(this._renderSnesObjLayer && this._getSnesObjLayerW);
+    }
+
     /** Mode 7 平面图导出 */
     get snesMode7PlanSupported() {
         return !!(this._renderM7Plan && this._getPpuBgMode);
@@ -567,6 +580,33 @@ class SnesEmulator {
         const p = this._malloc(need);
         if (!p) return false;
         const ok = this._renderSnesObjPreview(p, need) === 0;
+        if (ok && !this._wasmHeapCopyTo(p, need, outU8)) {
+            this._free(p);
+            return false;
+        }
+        this._free(p);
+        return ok;
+    }
+
+    /** @returns {{w: number, h: number}|null} */
+    getSnesObjLayerSize() {
+        if (!this.wasmReady || !this.romLoaded || !this._getSnesObjLayerW) return null;
+        const w = this._getSnesObjLayerW();
+        const h = this._getSnesObjLayerH();
+        if (w <= 0 || h <= 0) return null;
+        return { w, h };
+    }
+
+    /** @param {Uint8Array} outU8 RGBA8（透明背景） */
+    copySnesObjLayerRgba(outU8) {
+        if (!this.wasmReady || !this.romLoaded || !this._renderSnesObjLayer || !outU8) return false;
+        const sz = this.getSnesObjLayerSize();
+        if (!sz) return false;
+        const need = sz.w * sz.h * 4;
+        if (outU8.byteLength < need) return false;
+        const p = this._malloc(need);
+        if (!p) return false;
+        const ok = this._renderSnesObjLayer(p, need) === 0;
         if (ok && !this._wasmHeapCopyTo(p, need, outU8)) {
             this._free(p);
             return false;

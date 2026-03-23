@@ -702,6 +702,110 @@ static int snes_render_obj_preview_internal(uint8_t *dst, int dst_stride_bytes, 
 	return 0;
 }
 
+/* OBJ 层（整屏）调试：按 OAM 屏幕坐标绘制每个精灵“首字符”8x8，透明背景 */
+static void snes_obj_dims_for_slot(int slot, int *w, int *h)
+{
+	int sw = 8, sh = 8, lw = 16, lh = 16;
+	switch (PPU.OBJSizeSelect) {
+	case 0: sw = 8;  sh = 8;  lw = 16; lh = 16; break;
+	case 1: sw = 8;  sh = 8;  lw = 32; lh = 32; break;
+	case 2: sw = 8;  sh = 8;  lw = 64; lh = 64; break;
+	case 3: sw = 16; sh = 16; lw = 32; lh = 32; break;
+	case 4: sw = 16; sh = 16; lw = 64; lh = 64; break;
+	case 5: sw = 32; sh = 32; lw = 64; lh = 64; break;
+	case 6: sw = 16; sh = 32; lw = 32; lh = 64; break;
+	case 7: sw = 16; sh = 32; lw = 32; lh = 32; break;
+	default: break;
+	}
+	const bool large = !!PPU.OBJ[slot].Size;
+	*w = large ? lw : sw;
+	*h = large ? lh : sh;
+}
+
+static int snes_render_obj_layer_internal(uint8_t *dst, int dst_stride_bytes, int out_w, int out_h, int dst_size)
+{
+	const int need = out_w * out_h * 4;
+	if (!dst || out_w <= 0 || out_h <= 0 || dst_stride_bytes < out_w * 4 || dst_size < need) {
+		return -1;
+	}
+
+	memset(dst, 0, (size_t)need);
+	const int rw = (int)IPPU.RenderedScreenWidth;
+	const int rh = (int)IPPU.RenderedScreenHeight;
+	const int ox = (rw > 0 && rw <= out_w) ? ((out_w - rw) / 2) : 0;
+	const int oy = (rh > 0 && rh <= out_h) ? ((out_h - rh) / 2) : 0;
+
+	for (int s = 0; s < 128; s++) {
+		int ow, oh;
+		snes_obj_dims_for_slot(s, &ow, &oh);
+
+		int sx = (int)PPU.OBJ[s].HPos;
+		if (sx == -256) {
+			sx = 256;
+		}
+		sx += ox;
+		const int sy = (int)((uint8_t)PPU.OBJ[s].VPos) + oy;
+		if (sx <= -ow || sx >= out_w || sy <= -oh || sy >= out_h) {
+			continue;
+		}
+
+		const uint16_t name = PPU.OBJ[s].Name;
+		const uint8_t pal = PPU.OBJ[s].Palette & 7u;
+		const bool hflip = !!PPU.OBJ[s].HFlip;
+		const bool vflip = !!PPU.OBJ[s].VFlip;
+
+		const int tiles_w = ow >> 3;
+		const int base_name_lo = (int)(name & 0x0f);
+		const int name_hi = (int)(name & 0x1f0);
+
+		for (int y = 0; y < oh; y++) {
+			/* 与 gfx.cpp/DrawOBJS 相同：VFlip 在此处用 width 参与异或 */
+			const int line = vflip ? (y ^ (ow - 1)) : y;
+			const int dy = sy + y;
+			if (dy < 0 || dy >= out_h) {
+				continue;
+			}
+
+			const int base_tile = (((line << 1) + (name_hi & 0xf0)) & 0xf0) | (name_hi & 0x100);
+			const int tile_line = line & 7;
+			int tile_x = base_name_lo;
+			int tile_inc = 1;
+			if (hflip) {
+				tile_x = (tile_x + tiles_w - 1) & 0x0f;
+				tile_inc = -1;
+			}
+
+			for (int txi = 0; txi < tiles_w; txi++) {
+				const int tile_num = (base_tile | (tile_x & 0x0f)) & 0x1ff;
+				uint32_t vram = (uint32_t)PPU.OBJNameBase + ((uint32_t)tile_num << 5);
+				if (tile_num & 0x100) {
+					vram += (uint32_t)PPU.OBJNameSelect;
+				}
+				vram &= 0xffffu;
+
+				uint8_t raw[64];
+				snes_decode_tile4_vram(vram, raw);
+
+				for (int x8 = 0; x8 < 8; x8++) {
+					const int dx = sx + txi * 8 + x8;
+					const int sx8 = hflip ? (7 - x8) : x8;
+					const uint8_t pi = raw[tile_line * 8 + sx8];
+					if (pi == 0 || dx < 0 || dx >= out_w) {
+						continue;
+					}
+					const unsigned ci = 128u + ((unsigned)pal << 4) + ((unsigned)pi & 15u);
+					uint8_t *d = dst + dy * dst_stride_bytes + dx * 4;
+					snes_cg555_to_rgba(PPU.CGDATA[ci & 255u], d);
+					d[3] = 255;
+				}
+
+				tile_x = (tile_x + tile_inc) & 0x0f;
+			}
+		}
+	}
+	return 0;
+}
+
 static void audio_batch_enqueue(const int16_t *data, size_t frames)
 {
     const int bytes = (int)(frames * 2 * sizeof(int16_t));
@@ -1267,6 +1371,37 @@ int emulator_render_snes_obj_preview_rgba(uint8_t *dst, int dst_size)
 		return -1;
 	}
 	return snes_render_obj_preview_internal(dst, w * 4, dst_size);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_snes_obj_layer_width(void)
+{
+	if (!g_rom_loaded) {
+		return 0;
+	}
+	const int w = g_fb_w > 0 ? g_fb_w : SNES_WIDTH;
+	return (w > 0 && w <= MAX_FB_W) ? w : 256;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_get_snes_obj_layer_height(void)
+{
+	if (!g_rom_loaded) {
+		return 0;
+	}
+	const int h = g_fb_h > 0 ? g_fb_h : SNES_HEIGHT;
+	return (h > 0 && h <= MAX_FB_H) ? h : 224;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int emulator_render_snes_obj_layer_rgba(uint8_t *dst, int dst_size)
+{
+	if (!g_rom_loaded || !dst) {
+		return -1;
+	}
+	const int w = emulator_get_snes_obj_layer_width();
+	const int h = emulator_get_snes_obj_layer_height();
+	return snes_render_obj_layer_internal(dst, w * 4, w, h, dst_size);
 }
 
 EMSCRIPTEN_KEEPALIVE

@@ -19,8 +19,10 @@ const snesDebug = {
     _atlasRgba: null,
     _bgRgbaScratch: null,
     _objRgbaScratch: null,
+    _objLayerScratch: null,
     _bgCanvases: null,
     _objCanvas: null,
+    _objLayerCanvas: null,
     _m7Zone: null,
     _m7ScreenCanvas: null,
     _m7PlanCanvas: null,
@@ -43,6 +45,7 @@ const snesDebug = {
             document.getElementById('snesGfxBg3')
         ];
         this._objCanvas = document.getElementById('snesGfxObj');
+        this._objLayerCanvas = document.getElementById('snesGfxObjLayer');
         this._m7Zone = document.getElementById('snesGfxM7Zone');
         this._m7ScreenCanvas = document.getElementById('snesGfxM7ScreenCanvas');
         this._m7PlanCanvas = document.getElementById('snesGfxM7PlanCanvas');
@@ -205,6 +208,21 @@ const snesDebug = {
         const clampedO = new Uint8ClampedArray(oneed);
         clampedO.set(rgbaO);
         octx.putImageData(new ImageData(clampedO, osz.w, osz.h), 0, 0);
+
+        if (!this._objLayerCanvas || !em.snesObjLayerSupported || !em.copySnesObjLayerRgba) return;
+        const lsz = em.getSnesObjLayerSize();
+        if (!lsz) return;
+        const lneed = lsz.w * lsz.h * 4;
+        if (!this._objLayerScratch || this._objLayerScratch.byteLength < lneed) {
+            this._objLayerScratch = new Uint8Array(lneed);
+        }
+        if (!em.copySnesObjLayerRgba(this._objLayerScratch)) return;
+        this._objLayerCanvas.width = lsz.w;
+        this._objLayerCanvas.height = lsz.h;
+        const lctx = this._objLayerCanvas.getContext('2d');
+        const clampedL = new Uint8ClampedArray(lneed);
+        clampedL.set(this._objLayerScratch.subarray(0, lneed));
+        lctx.putImageData(new ImageData(clampedL, lsz.w, lsz.h), 0, 0);
     },
 
     _drawMode7Zone(em) {
@@ -264,6 +282,9 @@ const snesDebug = {
         }
         if (!em.snesMode7PlanSupported && !em.snesMode7ScreenSupported) {
             extra += ' Mode 7 专区需最新 Wasm（emulator_render_mode7_screen_rgba / plan 等）。';
+        }
+        if (!em.snesObjLayerSupported) {
+            extra += ' OBJ 整屏层需最新 Wasm（emulator_render_snes_obj_layer_rgba）。';
         }
         this._assetsNote.textContent =
             `图集：VRAM 按 4bpp 解码前 ${this.ATLAS_TILES} 块（每块 32 字节），每行 ${this.ATLAS_COLS} 块；调色板行 0–7 对应 BG 的 16 色行。索引 0 为棋盘格。Mode 7 时仿射层单独显示在上方专区（屏幕 256×224 + 平面图）；直接色看 $2130 bit0。${extra}`;

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SNES (Snes9x) WebAssembly</title>
-    <link rel="stylesheet" href="css/style.css?v=34">
+    <link rel="stylesheet" href="css/style.css?v=35">
 </head>
 <body>
     <div class="app-container">
@@ -71,8 +71,12 @@
                             <span class="gfx-layer-label">BG4</span>
                             <canvas id="snesGfxBg3" class="gfx-layer-canvas" width="1" height="1" data-snes-bg="3"></canvas>
                         </div>
-                        <div class="gfx-layer-cell snes-gfx-layer-cell--obj">
-                            <span class="gfx-layer-label">OAM 图块（128 槽 × 首字符 8×8；非 MD 式「整屏精灵层」合成）</span>
+                        <div class="gfx-layer-cell snes-gfx-layer-cell--obj-layer">
+                            <span class="gfx-layer-label">OBJ 整屏层（透明背景）</span>
+                            <canvas id="snesGfxObjLayer" class="gfx-layer-canvas" width="1" height="1" aria-label="OBJ 层整屏预览"></canvas>
+                        </div>
+                        <div class="gfx-layer-cell snes-gfx-layer-cell--oam">
+                            <span class="gfx-layer-label">OAM 图块（128 槽 × 首字符 8×8）</span>
                             <canvas id="snesGfxObj" class="gfx-layer-canvas" width="1" height="1" aria-label="OAM 图块预览"></canvas>
                         </div>
                     </div>
@@ -205,9 +209,9 @@
         log('Page loaded (SNES)');
     </script>
 
-    <script src="js/snes.js?v=8"></script>
-    <script src="js/snes-emulator.js?v=11"></script>
-    <script src="js/snes-debug.js?v=10"></script>
+    <script src="js/snes.js?v=11"></script>
+    <script src="js/snes-emulator.js?v=12"></script>
+    <script src="js/snes-debug.js?v=11"></script>
     <script src="js/snes-saveSlots.js?v=1"></script>
     <script src="js/snes-controller.js?v=1"></script>
     <script src="js/snes-ui.js?v=4"></script>

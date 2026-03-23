@@ -340,8 +340,29 @@ body {
     cursor: pointer;
 }
 
-.snes-gfx-layer-strip .snes-gfx-layer-cell--obj {
-    grid-column: 1 / -1;
+/* SNES：第一排 BG1~BG4，第二排 OBJ 与 OAM */
+.gfx-layer-strip-wrap.snes-gfx-layer-strip {
+    grid-template-columns: repeat(4, 1fr);
+}
+
+.snes-gfx-layer-cell--obj-layer {
+    grid-column: 1 / 3;
+}
+
+.snes-gfx-layer-cell--oam {
+    grid-column: 3 / 5;
+    cursor: default;
+}
+
+@media (max-width: 900px) {
+    .snes-gfx-layer-cell--obj-layer,
+    .snes-gfx-layer-cell--oam {
+        grid-column: auto;
+    }
+}
+
+.snes-gfx-layer-cell--oam:hover {
+    background: transparent;
 }
 
 .snes-gfx-m7-zone {
