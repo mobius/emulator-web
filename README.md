@@ -31,7 +31,6 @@
 │       ├── genesis.js / genesis.wasm   # Emscripten 产出（需构建或随仓库提供）
 │       ├── emulator.js / app.js / ui.js / controller.js
 ├── build/                    # emcc 中间输出（.gitignore，make 会复制到 web/js/）
-├── misc/                     # 非运行必需（如旧 demo stub）
 ├── Makefile                  # 入口，转发到 Makefile.emscripten
 ├── Makefile.emscripten       # MD Wasm 构建
 ├── Makefile.snes.emscripten  # SNES Wasm（可选，需 snes9x）
@@ -98,7 +97,7 @@ python3 -m http.server 8080
 
 ### 5. 演示 / 占位
 
-完整体验需先构建出 `web/js/genesis.js` 与 `genesis.wasm`。旧版无 Wasm 的占位脚本已移至 `misc/genesis-demo-stub.js`（未接入页面）。
+完整体验需先构建出 `web/js/genesis.js` 与 `genesis.wasm`。
 
 ## 控制说明
 
