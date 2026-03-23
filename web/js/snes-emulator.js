@@ -28,6 +28,16 @@ class SnesEmulator {
         this._malloc = null;
         this._free = null;
         this._fillDebugText = null;
+        this._copySnesCgram = null;
+        this._getSnesAtlasW = null;
+        this._getSnesAtlasH = null;
+        this._renderSnesAtlas = null;
+        this._getSnesBgPreviewW = null;
+        this._getSnesBgPreviewH = null;
+        this._renderSnesBgPreview = null;
+        this._getSnesObjPreviewW = null;
+        this._getSnesObjPreviewH = null;
+        this._renderSnesObjPreview = null;
 
         this._rgbaPtr = 0;
         this._rgbaCap = 0;
@@ -64,6 +74,20 @@ class SnesEmulator {
             this._free = this.module._free;
             if (typeof this.module._emulator_fill_debug_text === 'function') {
                 this._fillDebugText = this.module.cwrap('emulator_fill_debug_text', 'number', ['number', 'number']);
+            }
+            if (typeof this.module._emulator_copy_snes_cgram === 'function') {
+                this._copySnesCgram = this.module.cwrap('emulator_copy_snes_cgram', 'number', ['number', 'number']);
+                this._getSnesAtlasW = this.module.cwrap('emulator_get_snes_pattern_atlas_width', 'number', ['number']);
+                this._getSnesAtlasH = this.module.cwrap('emulator_get_snes_pattern_atlas_height', 'number', ['number']);
+                this._renderSnesAtlas = this.module.cwrap('emulator_render_snes_vram_atlas_rgba', 'number', ['number', 'number', 'number', 'number']);
+            }
+            if (typeof this.module._emulator_render_snes_bg_preview_rgba === 'function') {
+                this._getSnesBgPreviewW = this.module.cwrap('emulator_get_snes_bg_preview_width', 'number', ['number']);
+                this._getSnesBgPreviewH = this.module.cwrap('emulator_get_snes_bg_preview_height', 'number', ['number']);
+                this._renderSnesBgPreview = this.module.cwrap('emulator_render_snes_bg_preview_rgba', 'number', ['number', 'number', 'number']);
+                this._getSnesObjPreviewW = this.module.cwrap('emulator_get_snes_obj_preview_width', 'number', []);
+                this._getSnesObjPreviewH = this.module.cwrap('emulator_get_snes_obj_preview_height', 'number', []);
+                this._renderSnesObjPreview = this.module.cwrap('emulator_render_snes_obj_preview_rgba', 'number', ['number', 'number']);
             }
 
             if (this._init() !== 0) {
@@ -239,10 +263,155 @@ class SnesEmulator {
         this._renderFrame();
     }
 
+    /**
+     * 从 Wasm 线性内存拷到 Uint8Array（用 HEAPU8.subarray，避免 buffer/byteOffset 与扩容边界问题）
+     * @param {number} p
+     * @param {number} need
+     * @param {Uint8Array} outU8
+     */
+    _wasmHeapCopyTo(p, need, outU8) {
+        const heap = this.module.HEAPU8;
+        const start = p >>> 0;
+        const n = need >>> 0;
+        if (!heap || start + n > heap.byteLength) {
+            return false;
+        }
+        outU8.set(heap.subarray(start, start + n));
+        return true;
+    }
+
+    /** Wasm 是否包含 CGRAM / VRAM 图集导出（需重新 make SNES） */
+    get snesGfxAssetsSupported() {
+        return !!(this._copySnesCgram && this._getSnesAtlasW && this._renderSnesAtlas);
+    }
+
+    /** BG 地图条 + 精灵网格（需较新 Wasm 导出） */
+    get snesLayerPreviewSupported() {
+        return !!(this._renderSnesBgPreview && this._renderSnesObjPreview);
+    }
+
+    /**
+     * @param {Uint8Array} outU8 至少 512 字节，写入 256×uint16 CGRAM（与 PPU.CGDATA 一致）
+     */
+    copySnesCgramToBuffer(outU8) {
+        if (!this.wasmReady || !this.romLoaded || !this._copySnesCgram || !outU8 || outU8.byteLength < 512) {
+            return false;
+        }
+        const p = this._malloc(512);
+        if (!p) return false;
+        const ok = this._copySnesCgram(p, 512) === 0;
+        if (ok && !this._wasmHeapCopyTo(p, 512, outU8)) {
+            this._free(p);
+            return false;
+        }
+        this._free(p);
+        return ok;
+    }
+
+    /**
+     * @param {number} cols 每行图块数（如 32）
+     * @returns {{w: number, h: number}|null}
+     */
+    getSnesPatternAtlasSize(cols) {
+        if (!this.wasmReady || !this.romLoaded || !this._getSnesAtlasW) return null;
+        const c = Math.max(1, cols | 0);
+        const w = this._getSnesAtlasW(c);
+        const h = this._getSnesAtlasH(c);
+        if (w <= 0 || h <= 0) return null;
+        return { w, h };
+    }
+
+    /**
+     * @param {number} cols
+     * @param {number} palLine 0..7（BG 16 色行）
+     * @param {Uint8Array} outU8 RGBA8，长度 ≥ w*h*4
+     */
+    copySnesVramAtlasRgba(cols, palLine, outU8) {
+        if (!this.wasmReady || !this.romLoaded || !this._renderSnesAtlas || !outU8) return false;
+        const sz = this.getSnesPatternAtlasSize(cols);
+        if (!sz) return false;
+        const need = sz.w * sz.h * 4;
+        if (outU8.byteLength < need) return false;
+        const p = this._malloc(need);
+        if (!p) return false;
+        const line = Math.max(0, Math.min(7, palLine | 0));
+        const ok = this._renderSnesAtlas(cols, line, p, need) === 0;
+        if (ok && !this._wasmHeapCopyTo(p, need, outU8)) {
+            this._free(p);
+            return false;
+        }
+        this._free(p);
+        return ok;
+    }
+
+    /**
+     * @param {number} bg 0..3
+     * @returns {{w: number, h: number}|null}
+     */
+    getSnesBgPreviewSize(bg) {
+        if (!this.wasmReady || !this.romLoaded || !this._getSnesBgPreviewW) return null;
+        const b = bg | 0;
+        const w = this._getSnesBgPreviewW(b);
+        const h = this._getSnesBgPreviewH(b);
+        if (w <= 0 || h <= 0) return null;
+        return { w, h };
+    }
+
+    /**
+     * @param {number} bg 0..3
+     * @param {Uint8Array} outU8 RGBA8
+     */
+    copySnesBgPreviewRgba(bg, outU8) {
+        if (!this.wasmReady || !this.romLoaded || !this._renderSnesBgPreview || !outU8) return false;
+        const sz = this.getSnesBgPreviewSize(bg);
+        if (!sz) return false;
+        const need = sz.w * sz.h * 4;
+        if (outU8.byteLength < need) return false;
+        const p = this._malloc(need);
+        if (!p) return false;
+        const ok = this._renderSnesBgPreview(bg | 0, p, need) === 0;
+        if (ok && !this._wasmHeapCopyTo(p, need, outU8)) {
+            this._free(p);
+            return false;
+        }
+        this._free(p);
+        return ok;
+    }
+
+    /** @returns {{w: number, h: number}|null} */
+    getSnesObjPreviewSize() {
+        if (!this.wasmReady || !this.romLoaded || !this._getSnesObjPreviewW) return null;
+        const w = this._getSnesObjPreviewW();
+        const h = this._getSnesObjPreviewH();
+        if (w <= 0 || h <= 0) return null;
+        return { w, h };
+    }
+
+    /**
+     * 128 个精灵槽位：16×8 格，每格为首个 8×8 图块（OBJ 调色板 128+）
+     * @param {Uint8Array} outU8 RGBA8
+     */
+    copySnesObjPreviewRgba(outU8) {
+        if (!this.wasmReady || !this.romLoaded || !this._renderSnesObjPreview || !outU8) return false;
+        const sz = this.getSnesObjPreviewSize();
+        if (!sz) return false;
+        const need = sz.w * sz.h * 4;
+        if (outU8.byteLength < need) return false;
+        const p = this._malloc(need);
+        if (!p) return false;
+        const ok = this._renderSnesObjPreview(p, need) === 0;
+        if (ok && !this._wasmHeapCopyTo(p, need, outU8)) {
+            this._free(p);
+            return false;
+        }
+        this._free(p);
+        return ok;
+    }
+
     /** @returns {string|null} */
     getDebugText() {
         if (!this._fillDebugText || !this.wasmReady || !this.romLoaded) return null;
-        const cap = 2048;
+        const cap = 4096;
         const p = this._malloc(cap);
         if (!p) return null;
         const rc = this._fillDebugText(p, cap);

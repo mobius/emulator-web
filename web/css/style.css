@@ -339,6 +339,10 @@ body {
     cursor: pointer;
 }
 
+.snes-gfx-layer-strip .snes-gfx-layer-cell--obj {
+    grid-column: 1 / -1;
+}
+
 .gfx-layer-strip-wrap {
     display: grid;
     grid-template-columns: repeat(4, 1fr);

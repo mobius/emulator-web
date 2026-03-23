@@ -2,7 +2,7 @@
 
 ## 状态概要
 
-**最后更新**: 2026-03-23（**SNES**：`Makefile.snes.emscripten` 使用 `FILESYSTEM=1` + `FORCE_FILESYSTEM=1` 修复 Web 上 ROM 加载时的流/syscall abort；侧栏 **「当前 ROM」** 固定显示文件名（`romBasename` 仅加载成功时写入）；已提交/更新 `web/js/snes.js`·`snes.wasm`；`.gitmodules` 去重；MD 子模块/补丁、misc 删除、图形调试等同前）  
+**最后更新**: 2026-03-23（**SNES 图形调试扩展**：`host.cpp` 增加 **BG1–BG4 地图预览**（32×28 图块、左上角无卷轴；Mode7 仅 BG1 占位；Mode5/6 高分辨率为近似解码）与 **128 精灵槽 16×8 网格**（每格首 8×8 + OBJ 调色板）；修复整屏发黑（预览底改为不透明灰、精灵格不透明底；`snes_vram_read_le16_at` 安全读图块表；精灵 VRAM 仅用 `Name & 0x1ff`）；前端 `HEAPU8.subarray` 拷堆、`ImageData` 用独立 `Uint8ClampedArray`。`Makefile.snes.emscripten` 已导出上述符号；`web/snes.html` 主画面下 BG/OBJ 条 + `style.css` 全宽 OBJ 格；`snes-emulator.js` 的 `snesLayerPreviewSupported` 与 CGRAM/图集分离。用户已确认可正常显示。另：`FILESYSTEM=1`+`FORCE_FILESYSTEM=1`、侧栏 ROM 名等同前。）  
 **当前阶段**: P1 — 音频/画面/输入已稳，存档与侧栏体验已落地，可继续做多游戏与性能验证  
 **用户确认**: ✅ **声音**；✅ **画面**；✅ **键盘**；✅ **8 槽存档 + 导出/导入**（侧栏交互与密度已按反馈多轮调整）。
 
@@ -52,7 +52,9 @@
 - **子模块**：`snes9x`（`git submodule update --init`）。
 - **ROM 加载与 Emscripten**：核心在 `LoadROMInt` 后会 `S9xLoadCheatFile`（`fopen` / `ifstream`）。除 **`-s FILESYSTEM=1`** 外，须 **`-s FORCE_FILESYSTEM=1`**，否则链接阶段 `maybe_disable_filesystem` 仍可能将 **`SYSCALLS_REQUIRE_FILESYSTEM` 置 0**，触发 `Aborted(... operate on streams when !SYSCALLS_REQUIRE_FILESYSTEM)`。
 - **前端**：`web/snes.html` 侧栏 `#currentRomLabel` + `snes-ui.js` 的 `updateCurrentRomLabel()`；`snes-app.js` 中 **`romBasename` 仅在 `loadROM` 成功时赋值**（与 `romHash` 一致）。`snes.html` 中 `snes.js` 使用 `?v=2` 等便于缓存刷新。
-- **样式**：`style.css` 中 `.current-rom-line`；全站 `style.css?v=30`。
+- **图形调试（对齐 MD）**：`ports/emscripten/snes/host.cpp` 导出 **`emulator_copy_snes_cgram`**、**`emulator_get_snes_pattern_atlas_width/height`**、**`emulator_render_snes_vram_atlas_rgba`**（VRAM 前 512 个 4bpp 图块 + 可选调色板行）；**`emulator_fill_debug_text`** 扩展为含 `$2100` 等 IO 与 CGRAM 样例。`web/js/snes-debug.js` 负责侧栏文本 + 主画面下 **16×16 CGRAM** 与 **图集**；`snes-emulator.js` 封装 `copySnesCgramToBuffer` / `getSnesPatternAtlasSize` / `copySnesVramAtlasRgba`。
+- **BG / 精灵预览（2026-03-23）**：`host.cpp` 另导出 **`emulator_get_snes_bg_preview_width/height`**、**`emulator_render_snes_bg_preview_rgba`**、**`emulator_get_snes_obj_preview_width/height`**、**`emulator_render_snes_obj_preview_rgba`**（`Makefile.snes.emscripten` 的 `EXPORTED_FUNCTIONS` 已收录）。`snes-emulator.js`：`getSnesBgPreviewSize` / `copySnesBgPreviewRgba`、`getSnesObjPreviewSize` / `copySnesObjPreviewRgba`，以及 **`snesLayerPreviewSupported`**（与仅 CGRAM/图集的 `snesGfxAssetsSupported` 区分）。`snes.html` 主画面下 **BG1–BG4 + OBJ** 条带；`style.css` 中 **`.snes-gfx-layer-cell--obj`**（`grid-column: 1 / -1`）。显示异常修复：C 侧预览清屏改为 **不透明底色**（避免 RGBA 全 0 在 canvas 上透明叠黑底看似全黑）；精灵格同样；图块表 **`snes_vram_read_le16_at`**；精灵图块地址用 **`name & 0x1ff`** + **`name & 0x100`** 决定是否加 `OBJNameSelect`；JS 侧 **`_wasmHeapCopyTo`**（`HEAPU8.subarray`）与 **`putImageData` 前拷贝到独立 `Uint8ClampedArray`**。
+- **样式**：`style.css` 中 `.current-rom-line`、`.snes-gfx-layer-strip`；全站 `style.css` 与 `snes.html` 脚本 `?v=` 随迭代递增（编写时约 **v=32** / **snes-emulator & snes-debug v=5**）。
 
 ### 4. 前端
 

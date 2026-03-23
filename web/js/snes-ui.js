@@ -16,12 +16,6 @@ class UI {
         this.setupSaveSlotEvents();
         this.setActiveSlotIndex(0, false);
         this.updateActiveSlotMeta();
-        if (typeof gfxDebug !== 'undefined' && gfxDebug.init) {
-            gfxDebug.init();
-        }
-        if (typeof gfxLayerStrip !== 'undefined' && gfxLayerStrip.init) {
-            gfxLayerStrip.init();
-        }
         if (typeof snesDebug !== 'undefined' && snesDebug.init) {
             snesDebug.init();
         }
