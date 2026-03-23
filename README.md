@@ -17,7 +17,6 @@
 ```
 .
 ├── genesis-plus-gx/          # Git 子模块：Genesis Plus GX（Web 端口改动在子模块内提交，超仓记录指针）
-├── patches/genesis-plus-gx/  # 历史补丁归档（对照用，构建不再应用）
 ├── ports/
 │   └── emscripten/
 │       ├── genesis/          # MD Web 平台层：main.c、gfx_layers（本项目维护）
@@ -31,8 +30,8 @@
 │       ├── genesis.js / genesis.wasm   # Emscripten 产出（需构建或随仓库提供）
 │       ├── emulator.js / app.js / ui.js / controller.js
 ├── build/                    # emcc 中间输出（.gitignore，make 会复制到 web/js/）
-├── Makefile                  # 入口，转发到 Makefile.emscripten
-├── Makefile.emscripten       # MD Wasm 构建
+├── Makefile                  # 入口，转发到 Makefile.megadrive.emscripten
+├── Makefile.megadrive.emscripten       # MD Wasm 构建
 ├── Makefile.snes.emscripten  # SNES Wasm（可选，需 snes9x）
 ├── PROGRESS.md               # 移植进展记录
 └── README.md
@@ -75,7 +74,7 @@ git submodule update --init --recursive
 
 # 构建 WebAssembly 模块（使用子模块当前检出提交，无需打补丁）
 # 根目录 `make` 等价于下面一条
-make -f Makefile.emscripten
+make -f Makefile.megadrive.emscripten
 # 或
 make
 ```
@@ -122,9 +121,9 @@ python3 -m http.server 8080
 
 ## ROM 构建说明
 
-### 使用 Makefile.emscripten
+### 使用 Makefile.megadrive.emscripten
 
-`Makefile.emscripten` 是主要的构建脚本，它会：
+`Makefile.megadrive.emscripten` 是主要的构建脚本，它会：
 
 1. 编译所有核心模拟器代码
 2. 使用 Emscripten 编译到 WebAssembly
@@ -134,10 +133,10 @@ python3 -m http.server 8080
 
 ```bash
 # 清理构建
-make -f Makefile.emscripten clean
+make -f Makefile.megadrive.emscripten clean
 
 # 显示帮助
-make -f Makefile.emscripten help
+make -f Makefile.megadrive.emscripten help
 ```
 
 ## 技术细节
@@ -169,7 +168,7 @@ make -f Makefile.emscripten help
 
 1. 添加 Emscripten 平台层 (`ports/emscripten/genesis/`)
 2. Web 前端 (`web/`)
-3. 构建脚本 (`Makefile.emscripten`)
+3. 构建脚本 (`Makefile.megadrive.emscripten`)
 
 ### 调试
 

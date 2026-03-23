@@ -169,7 +169,7 @@ const gfxDebug = {
         }
         if (!emulator._gfxAssetsSupported) {
             this._assetsNote.textContent =
-                '调色板/图集需 Wasm 导出 emulator_copy_cram 等符号，请执行 make -f Makefile.emscripten 后刷新。';
+                '调色板/图集需 Wasm 导出 emulator_copy_cram 等符号，请执行 make -f Makefile.megadrive.emscripten 后刷新。';
             return;
         }
         const tiles = info.patternAtlasTiles | 0;
@@ -189,7 +189,7 @@ const gfxDebug = {
         const info = emulator.getGraphicsDebugInfo();
         if (!info) {
             this._panel.textContent = emulator.romLoaded
-                ? '当前 Wasm 未包含图形调试导出，请执行 make -f Makefile.emscripten'
+                ? '当前 Wasm 未包含图形调试导出，请执行 make -f Makefile.megadrive.emscripten'
                 : '加载 ROM 后显示';
             if (this._assetsNote) {
                 this._assetsNote.textContent = '';

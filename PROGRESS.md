@@ -36,16 +36,15 @@
 - 抽取 `rom_apply_cartridge_filetype()`，供文件加载与内存加载共用。
 - 新增 **`load_rom_from_memory(data, size, filename)`**，专供 Web 等无文件系统场景。
 
-### 3. 构建 (`Makefile.emscripten`)
+### 3. 构建 (`Makefile.megadrive.emscripten`)
 
 - `emcc` + `USE_SDL=2`、`WASM`、`USE_16BPP_RENDERING`、`LSB_FIRST` 等；输出 `web/js/genesis.js` + `genesis.wasm`。
 
 #### 3.1 上游子模块与端口提交（2026-03-23 更新）
 
 - **`genesis-plus-gx`**：Git **子模块**；Web 端口改动（`loadrom` 内存加载、`vdp_render` 的 `EMSCRIPTEN_GFX_LAYERS` 钩子、`sdl2/main.c` 等）**直接提交在子模块内**，超仓通过子模块指针引用（与 SNES 子模块方式一致）。
-- **`patches/genesis-plus-gx/*.patch`**：仅作相对旧基准 **`c3df2d2b439c84d4ab4d2c58fb65101853485305`** 的归档对照；**构建不再打补丁**。`scripts/apply-genesis-plus-gx-patches.sh` 为废弃占位（提示并退出 0）。
-- **还原上游对比树**：`scripts/reset-genesis-plus-gx-submodule.sh` 检出上述基准提交；恢复端口树请在仓库根 **`git submodule update --init genesis-plus-gx`**。
-- **`Makefile.emscripten`**：设置 **`.DEFAULT_GOAL := all`**，`genesis.js` 目标不再依赖补丁步骤。
+- **还原上游对比树**：`scripts/reset-genesis-plus-gx-submodule.sh` 检出旧基准 **`c3df2d2b439c84d4ab4d2c58fb65101853485305`**；恢复端口树请在仓库根 **`git submodule update --init genesis-plus-gx`**。
+- **`Makefile.megadrive.emscripten`**：设置 **`.DEFAULT_GOAL := all`**，`genesis.js` 目标不再依赖补丁步骤。
 
 #### 3.2 SNES Web（Snes9x / `Makefile.snes.emscripten`，2026-03-23）
 
@@ -97,12 +96,12 @@
 #### 4.3 图形调试（VDP 文本 + 调色板 / 图案图集）
 
 - **Wasm**（`ports/emscripten/genesis/main.c`）：除寄存器与视口相关导出外，另有 **`emulator_copy_cram`**、**`emulator_get_pattern_table_base`**、**`emulator_get_pattern_atlas_tile_count`**、**`emulator_render_pattern_atlas_rgba`**（MD Mode5，图案数据来自 VRAM **`(reg[4]&7)<<13`** 起最多 512 个 8×8 图块；调色板行 0–3 可选；像素 `0` 为棋盘格）。
-- **Makefile.emscripten**：上述符号在 `EXPORTED_FUNCTIONS` 中。
+- **Makefile.megadrive.emscripten**：上述符号在 `EXPORTED_FUNCTIONS` 中。
 - **前端**：`web/js/gfxDebug.js` + `emulator.getGraphicsDebugInfo()` / `copyCramToBuffer` / `copyPatternAtlasRgba` 等；勾选后 **侧栏仅 VDP 文本**，**调色板与图集在主游戏画面下方**全宽展示（`?v=` 已随迭代递增，编写时约 **v=28**）；`localStorage`：`gpgx_gfx_debug`。
 
 #### 4.4 主窗口下 VDP 分层预览（`EMSCRIPTEN_GFX_LAYERS`）
 
-- **核心**：`ports/emscripten/genesis/gfx_layers.c` + `vdp_render.c` 钩子；**Mode5 判定与 vdp 一致为 `reg[1]&0x04`**（勿用 `reg[12]&0x04`，否则 B/A+窗 曾被整屏清黑）。`gfx_layers.h` 通过 `Makefile.emscripten` 的 `-Iports/emscripten/genesis` 与 `#include "gfx_layers.h"` 解析。
+- **核心**：`ports/emscripten/genesis/gfx_layers.c` + `vdp_render.c` 钩子；**Mode5 判定与 vdp 一致为 `reg[1]&0x04`**（勿用 `reg[12]&0x04`，否则 B/A+窗 曾被整屏清黑）。`gfx_layers.h` 通过 `Makefile.megadrive.emscripten` 的 `-Iports/emscripten/genesis` 与 `#include "gfx_layers.h"` 解析。
 - **前端**：`web/js/gfxLayerStrip.js` — Plane B、A+窗、背景合并、精灵差分；单层 `0x40` 在背景三格为棋盘格、精灵格为全透明；点击格子放大；`web/index.html` + `style.css` 布局。
 - **状态**：分层与精灵差分仍为调试近似，见下表「已知问题」。
 
@@ -138,11 +137,11 @@ git submodule update --init --recursive
 # 本地预览（勿用 file:// 打开 wasm；端口占用时可换 8765 等）
 cd web && python3 -m http.server 8080
 
-# 编译（示例 emsdk 路径；根目录 make 会先应用补丁再 emcc）
+# 编译（示例 emsdk 路径；根目录 make 即 emcc 构建子模块当前树）
 source ~/emsdk/emsdk_env.sh
 make
 # 或
-make -f Makefile.emscripten
+make -f Makefile.megadrive.emscripten
 ```
 
 ---
