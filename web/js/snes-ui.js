@@ -11,6 +11,7 @@ class UI {
         this.cacheElements();
         this.buildSaveSlotPanel();
         this.cacheSlotPanelElements();
+        this.updateCurrentRomLabel();
         this.setupEvents();
         this.setupSaveSlotEvents();
         this.setActiveSlotIndex(0, false);
@@ -62,6 +63,7 @@ class UI {
             screen: document.getElementById('screen'),
             dropOverlay: document.getElementById('dropOverlay'),
             romInput: document.getElementById('romInput'),
+            currentRomLabel: document.getElementById('currentRomLabel'),
             slotImportInput: document.getElementById('slotImportInput'),
             resetBtn: document.getElementById('resetBtn'),
             pauseBtn: document.getElementById('pauseBtn')
@@ -232,6 +234,19 @@ class UI {
         log('UI events setup');
     }
 
+    /** 侧栏固定展示当前已加载 ROM 文件名（顶栏 #status 数秒后会恢复为「就绪」） */
+    updateCurrentRomLabel() {
+        const el = this.elements.currentRomLabel;
+        if (!el) return;
+        const loaded = typeof emulator !== 'undefined' && emulator.romLoaded;
+        const name = (typeof app !== 'undefined' && app.romBasename) ? app.romBasename : '';
+        if (loaded && name) {
+            el.textContent = '当前 ROM：' + name;
+        } else {
+            el.textContent = '未加载 ROM';
+        }
+    }
+
     async handleROMfile(file) {
         log('handleROMfile: ' + file.name);
         this.setStatus('加载 ROM 文件...');
@@ -240,10 +255,12 @@ class UI {
             if (typeof app !== 'undefined') {
                 const success = await app.loadROM(arrayBuffer, file.name);
                 this.setStatus(success ? `ROM 已加载: ${file.name}` : 'ROM 加载失败');
+                this.updateCurrentRomLabel();
             }
         } catch (e) {
             console.error(e);
             this.setStatus('ROM 加载出错');
+            this.updateCurrentRomLabel();
         }
     }
 

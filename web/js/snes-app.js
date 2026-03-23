@@ -61,7 +61,6 @@ class App {
         log('App.loadROM() called');
         if (!emulator) return false;
         const base = (fileName && String(fileName).split(/[/\\]/).pop()) || 'game.bin';
-        this.romBasename = base;
 
         let hash = '';
         try {
@@ -75,6 +74,7 @@ class App {
 
         const success = await emulator.loadROM(arrayBuffer, fileName);
         if (success) {
+            this.romBasename = base;
             this.romHash = hash;
             this.start();
             if (typeof ui !== 'undefined' && ui.refreshSaveSlots) {

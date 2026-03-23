@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SNES (Snes9x) WebAssembly</title>
-    <link rel="stylesheet" href="css/style.css?v=29">
+    <link rel="stylesheet" href="css/style.css?v=30">
 </head>
 <body>
     <div class="app-container">
@@ -33,6 +33,7 @@
                         <input type="file" id="romInput" accept=".smc,.sfc,.swc,.fig,.bs">
                         <label for="romInput" class="btn btn-primary">选择 ROM</label>
                     </div>
+                    <p class="current-rom-line" id="currentRomLabel">未加载 ROM</p>
                 </div>
 
                 <div class="section section-save-slots">
@@ -142,12 +143,12 @@
         log('Page loaded (SNES)');
     </script>
 
-    <script src="js/snes.js?v=1"></script>
+    <script src="js/snes.js?v=2"></script>
     <script src="js/snes-emulator.js?v=1"></script>
     <script src="js/snes-debug.js?v=1"></script>
     <script src="js/snes-saveSlots.js?v=1"></script>
     <script src="js/snes-controller.js?v=1"></script>
-    <script src="js/snes-ui.js?v=1"></script>
-    <script src="js/snes-app.js?v=1"></script>
+    <script src="js/snes-ui.js?v=2"></script>
+    <script src="js/snes-app.js?v=2"></script>
 </body>
 </html>

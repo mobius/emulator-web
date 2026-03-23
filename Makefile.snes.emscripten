@@ -2,6 +2,10 @@
 # 宿主代码：ports/emscripten/snes/host.cpp（与 Genesis 的 ports/emscripten/genesis 并列）
 #
 #   source ~/emsdk/emsdk_env.sh
+#
+# 须 FILESYSTEM=1 + FORCE_FILESYSTEM=1：LoadROMInt 会 S9xLoadCheatFile(fopen/ifstream)。
+# 仅 FILESYSTEM=1 时，链接后 maybe_disable_filesystem 仍可能把 SYSCALLS_REQUIRE_FILESYSTEM 置 0，
+# 从而 abort：operate on streams when !SYSCALLS_REQUIRE_FILESYSTEM
 
 EMCC := emcc
 ROOT := $(CURDIR)
@@ -31,7 +35,8 @@ WASM_FLAGS := -O2 \
 	-s INITIAL_MEMORY=128MB \
 	-s TOTAL_STACK=8MB \
 	-s ASSERTIONS=1 \
-	-s FILESYSTEM=0 \
+	-s FILESYSTEM=1 \
+	-s FORCE_FILESYSTEM=1 \
 	-s EXPORTED_RUNTIME_METHODS="['ccall','cwrap','getValue','setValue','HEAPU8']"
 
 CFLAGS := $(WASM_FLAGS) -std=c99

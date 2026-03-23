@@ -2,7 +2,7 @@
 
 ## 状态概要
 
-**最后更新**: 2026-03-23（子模块/补丁与 `.DEFAULT_GOAL` 同前；**已删除** 未接入页面的 `misc/genesis-demo-stub.js` 与 `misc/` 目录，`README` 已同步；图形调试与分层预览状态同前表）  
+**最后更新**: 2026-03-23（**SNES**：`Makefile.snes.emscripten` 使用 `FILESYSTEM=1` + `FORCE_FILESYSTEM=1` 修复 Web 上 ROM 加载时的流/syscall abort；侧栏 **「当前 ROM」** 固定显示文件名（`romBasename` 仅加载成功时写入）；已提交/更新 `web/js/snes.js`·`snes.wasm`；`.gitmodules` 去重；MD 子模块/补丁、misc 删除、图形调试等同前）  
 **当前阶段**: P1 — 音频/画面/输入已稳，存档与侧栏体验已落地，可继续做多游戏与性能验证  
 **用户确认**: ✅ **声音**；✅ **画面**；✅ **键盘**；✅ **8 槽存档 + 导出/导入**（侧栏交互与密度已按反馈多轮调整）。
 
@@ -46,6 +46,13 @@
 - **补丁**：`patches/genesis-plus-gx/*.patch` 覆盖相对上游的改动（`loadrom` 内存加载、`vdp_render` 的 `EMSCRIPTEN_GFX_LAYERS` 钩子、`sdl2/main.c` 等）。
 - **应用**：`scripts/apply-genesis-plus-gx-patches.sh` 在构建前由 Makefile 调用；用子模块内 **`.patches-applied.sum`**（根 `.gitignore`）做幂等；**`scripts/reset-genesis-plus-gx-submodule.sh`** 可还原纯净上游树。
 - **默认目标**：`Makefile.emscripten` 中设置 **`.DEFAULT_GOAL := all`**，避免 `apply-gpgx-patches` 写在 `all` 之前时，根 `Makefile` 子调用 `make -f Makefile.emscripten` 只执行补丁、不跑 `emcc`。
+
+#### 3.2 SNES Web（Snes9x / `Makefile.snes.emscripten`，2026-03-23）
+
+- **子模块**：`snes9x`（`git submodule update --init`）。
+- **ROM 加载与 Emscripten**：核心在 `LoadROMInt` 后会 `S9xLoadCheatFile`（`fopen` / `ifstream`）。除 **`-s FILESYSTEM=1`** 外，须 **`-s FORCE_FILESYSTEM=1`**，否则链接阶段 `maybe_disable_filesystem` 仍可能将 **`SYSCALLS_REQUIRE_FILESYSTEM` 置 0**，触发 `Aborted(... operate on streams when !SYSCALLS_REQUIRE_FILESYSTEM)`。
+- **前端**：`web/snes.html` 侧栏 `#currentRomLabel` + `snes-ui.js` 的 `updateCurrentRomLabel()`；`snes-app.js` 中 **`romBasename` 仅在 `loadROM` 成功时赋值**（与 `romHash` 一致）。`snes.html` 中 `snes.js` 使用 `?v=2` 等便于缓存刷新。
+- **样式**：`style.css` 中 `.current-rom-line`；全站 `style.css?v=30`。
 
 ### 4. 前端
 
@@ -144,5 +151,6 @@ make -f Makefile.emscripten
 ## 备注
 
 - **2026-03-23**：移除早期占位脚本 `misc/genesis-demo-stub.js`（假 `EmulatorModule`，从未接入 `index.html`）；正式前端仅依赖构建产物 `web/js/genesis.js` + `genesis.wasm`。
+- **2026-03-23（SNES）**：若本地 `emcc` 链接报 `PermissionError`（`emscripten/cache/symbol_lists/*.lock`），需在非沙箱环境或保证对 emsdk 缓存目录可写。
 - 桌面 SDL2 可正常运行同款 ROM，说明核心模拟器本体可靠；Web 侧问题曾集中在 **ROM 预处理缺失**、**未调用 `audio_init`**、**SDL 环形缓冲回调错误** 与 **错误覆盖 viewport**。当前音频路径已按用户反馈验证通过。
 - 若改动了 `web/js` / `css` / `wasm`，请同步提高 `index.html` 里脚本与样式的 **`?v=`**，避免缓存仍用旧逻辑（尤其 **`emulator.saveState` 返回值判断**、槽位 UI、**`genesis.js`/`genesis.wasm`** 与图形调试导出）。
